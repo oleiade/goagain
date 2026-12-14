@@ -39,7 +39,7 @@ jobs:
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # Read-only login: exercises login-action the way release.yml uses it.
       # Skipped on fork pull requests, which get no registry access.
