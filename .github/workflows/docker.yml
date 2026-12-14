@@ -45,7 +45,7 @@ jobs:
       # Skipped on fork pull requests, which get no registry access.
       - name: Login to GitHub Container Registry
         if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
