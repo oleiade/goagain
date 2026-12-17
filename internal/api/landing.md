@@ -35,7 +35,7 @@ The MCP server exposes the following tools for AI assistants:
 - `get_card` - Get full card details by unique_id or name
 - `list_sets` - List all card sets
 - `search_sets` - Search sets by name, id, or query
-- `get_set` - Get set details with optional card list
+- `get_set` - Get set details with an optional card list, paged with `limit` and `offset`
 - `search_card_text` - Full-text search in card ability text
 - `get_format_legality` - Check card legality across all formats
 - `get_banned_list` - List cards banned, suspended, restricted, or Living Legend in a format

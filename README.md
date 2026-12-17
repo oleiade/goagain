@@ -130,7 +130,7 @@ The MCP server allows AI assistants to query Flesh and Blood card data. It suppo
 | `get_card` | Get full details of a card by ID or name, listing the other versions that share its name |
 | `list_sets` | List all card sets |
 | `search_sets` | Search sets by name or code |
-| `get_set` | Get set details with optional card list |
+| `get_set` | Get set details with an optional card list, paged with `limit` and `offset` |
 | `search_card_text` | Full-text search in card abilities |
 | `get_format_legality` | Check card legality across all formats |
 | `get_banned_list` | List cards banned, suspended, restricted, or Living Legend in a format |
