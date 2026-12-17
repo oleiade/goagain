@@ -63,5 +63,5 @@ func (s *Server) registerGetBannedList(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_banned_list", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }

@@ -3,6 +3,7 @@ package observability
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -34,13 +35,17 @@ type OTelConfig struct {
 	ServiceVersion string
 	Environment    string
 
-	// OTLP endpoint (e.g., "localhost:4318" for HTTP).
+	// OTLPEndpoint is either a host:port ("localhost:4318") or a base URL
+	// ("https://collector.example.com:4318/otlp"), to which each signal's
+	// path (/v1/traces, /v1/metrics, /v1/logs) is appended, as the OTel spec
+	// defines for OTEL_EXPORTER_OTLP_ENDPOINT.
 	// If empty, stdout exporters are used (development mode).
 	OTLPEndpoint string
 
 	// OTLPInsecure disables TLS on the OTLP exporters. Defaults to false (TLS on)
 	// when an OTLP endpoint is configured. Set OTEL_EXPORTER_OTLP_INSECURE=true
-	// for plaintext loopback collectors during development.
+	// for plaintext loopback collectors during development. It applies to a
+	// host:port endpoint only: a URL's http or https scheme decides on its own.
 	OTLPInsecure bool
 
 	// Export intervals
@@ -169,13 +174,28 @@ func newPropagator() propagation.TextMapPropagator {
 	)
 }
 
+// signalURL returns the URL one signal is exported to when endpoint is an
+// http or https base URL, joining the signal path onto the base path as the
+// OTel spec does for OTEL_EXPORTER_OTLP_ENDPOINT. WithEndpointURL alone would
+// post to the base path as-is. ok is false for a host:port endpoint, which
+// goes through WithEndpoint instead.
+func signalURL(endpoint, signalPath string) (string, bool) {
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", false
+	}
+	return u.JoinPath(signalPath).String(), true
+}
+
 func newTracerProvider(ctx context.Context, config OTelConfig, res *resource.Resource) (*trace.TracerProvider, error) {
 	var exporter trace.SpanExporter
 	var err error
 
 	if config.OTLPEndpoint != "" {
 		opts := []otlptracehttp.Option{otlptracehttp.WithEndpoint(config.OTLPEndpoint)}
-		if config.OTLPInsecure {
+		if u, ok := signalURL(config.OTLPEndpoint, "v1/traces"); ok {
+			opts = []otlptracehttp.Option{otlptracehttp.WithEndpointURL(u)}
+		} else if config.OTLPInsecure {
 			opts = append(opts, otlptracehttp.WithInsecure())
 		}
 		exporter, err = otlptracehttp.New(ctx, opts...)
@@ -201,7 +221,9 @@ func newMeterProvider(ctx context.Context, config OTelConfig, res *resource.Reso
 
 	if config.OTLPEndpoint != "" {
 		opts := []otlpmetrichttp.Option{otlpmetrichttp.WithEndpoint(config.OTLPEndpoint)}
-		if config.OTLPInsecure {
+		if u, ok := signalURL(config.OTLPEndpoint, "v1/metrics"); ok {
+			opts = []otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(u)}
+		} else if config.OTLPInsecure {
 			opts = append(opts, otlpmetrichttp.WithInsecure())
 		}
 		exporter, err = otlpmetrichttp.New(ctx, opts...)
@@ -227,7 +249,9 @@ func newLoggerProvider(ctx context.Context, config OTelConfig, res *resource.Res
 
 	if config.OTLPEndpoint != "" {
 		opts := []otlploghttp.Option{otlploghttp.WithEndpoint(config.OTLPEndpoint)}
-		if config.OTLPInsecure {
+		if u, ok := signalURL(config.OTLPEndpoint, "v1/logs"); ok {
+			opts = []otlploghttp.Option{otlploghttp.WithEndpointURL(u)}
+		} else if config.OTLPInsecure {
 			opts = append(opts, otlploghttp.WithInsecure())
 		}
 		exporter, err = otlploghttp.New(ctx, opts...)

@@ -28,6 +28,19 @@ type Server struct {
 	metrics   *observability.Metrics
 }
 
+// instructions tells clients what the server is for and which tool answers
+// which question. Clients show it to the model alongside the tool list.
+const instructions = `Flesh and Blood TCG card data and the official Comprehensive Rules. Use these tools instead of memory for card stats, card text, legality and rules.
+- Cards: search_cards, search_card_text and get_card. A card name is often shared by red, yellow and blue pitch versions; get_card lists them under other_versions.
+- Formats: get_format_legality for one card, get_banned_list for a whole format.
+- Rules: search_rules, then get_rule for a rule number. get_keyword explains a keyword.
+- Sets: list_sets, search_sets and get_set.
+- Odds: draw_probability computes exact draw probabilities.`
+
+// cacheTTL is how long clients may reuse tools/list and server/discover
+// results before asking again.
+const cacheTTL = time.Hour
+
 // NewServer creates a new MCP server with all tools registered.
 func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Metrics) *Server {
 	s := &Server{
@@ -37,7 +50,12 @@ func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Me
 	}
 
 	opts := []server.ServerOption{
-		server.WithToolCapabilities(true),
+		// The tool list is fixed at build time and never changes at runtime.
+		server.WithToolCapabilities(false),
+		server.WithInstructions(instructions),
+		// Card and rules data are embedded and change only with a release, and
+		// no result depends on who asks, so shared caches may hold them.
+		server.WithCacheHints(cacheTTL.Milliseconds(), mcp.CacheScopePublic),
 	}
 	if metrics != nil {
 		hooks := &server.Hooks{}
@@ -52,7 +70,7 @@ func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Me
 
 	mcpServer := server.NewMCPServer(
 		"fab-cards",
-		"1.0.0",
+		observability.Version,
 		opts...,
 	)
 
@@ -78,6 +96,25 @@ func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Me
 // MCPServer returns the underlying MCP server for running.
 func (s *Server) MCPServer() *server.MCPServer {
 	return s.mcpServer
+}
+
+// readOnly annotates a tool that only reads embedded data. Without
+// annotations, clients must assume a tool may write or destroy something.
+var readOnly = []mcp.ToolOption{
+	mcp.WithReadOnlyHintAnnotation(true),
+	mcp.WithDestructiveHintAnnotation(false),
+	mcp.WithIdempotentHintAnnotation(true),
+	mcp.WithOpenWorldHintAnnotation(false),
+}
+
+// addReadOnlyTool registers an instrumented tool. Every tool of this server
+// reads the embedded card and rules data and changes nothing, so every tool
+// is annotated read-only.
+func (s *Server) addReadOnlyTool(mcpServer *server.MCPServer, tool mcp.Tool, handler server.ToolHandlerFunc) {
+	for _, opt := range readOnly {
+		opt(&tool)
+	}
+	mcpServer.AddTool(tool, s.instrumentTool(tool.Name, handler))
 }
 
 // tracer is the OTel tracer for MCP tool invocations.
@@ -166,7 +203,8 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 		mcp.WithDescription("Search for Flesh and Blood cards by name, type, class, keywords, or other attributes"),
 		mcp.WithString("name", mcp.Description("Filter by card name (partial match)")),
 		mcp.WithString("type", mcp.Description("Filter by card type (e.g., 'Action', 'Attack', 'Equipment')")),
-		mcp.WithString("class", mcp.Description("Filter by class (e.g., 'Warrior', 'Ninja', 'Wizard')")),
+		mcp.WithString("class", mcp.Description("Filter by class (e.g., 'Warrior', 'Ninja', 'Wizard', 'Pirate'). Matches hybrid cards of either class.")),
+		mcp.WithString("talent", mcp.Description("Filter by talent (e.g., 'Draconic', 'Ice', 'Light', 'Shadow', 'Royal')")),
 		mcp.WithString("set", mcp.Description("Filter by set code (e.g., 'WTR', 'ARC', 'MON')")),
 		mcp.WithString("pitch", mcp.Description("Filter by pitch value ('1', '2', or '3')")),
 		mcp.WithString("cost", mcp.Description("Filter by exact cost value")),
@@ -191,6 +229,7 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 			Name:    getStringArg(args, "name"),
 			Type:    getStringArg(args, "type"),
 			Class:   getStringArg(args, "class"),
+			Talent:  getStringArg(args, "talent"),
 			SetID:   getStringArg(args, "set"),
 			Pitch:   getStringArg(args, "pitch"),
 			Cost:    getStringArg(args, "cost"),
@@ -199,12 +238,8 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 			Rarity:  getStringArg(args, "rarity"),
 			Keyword: getStringArg(args, "keyword"),
 			LegalIn: domain.Format(legalIn),
-			Limit:   getIntArg(args, "limit", 20),
-			Offset:  getIntArg(args, "offset", 0),
-		}
-
-		if filter.Limit > 50 {
-			filter.Limit = 50
+			Limit:   limitArg(args, 20, 50),
+			Offset:  max(getIntArg(args, "offset", 0), 0),
 		}
 
 		cards, total := s.store.SearchCards(filter)
@@ -224,12 +259,12 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_cards", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetCard(mcpServer *server.MCPServer) {
 	tool := mcp.NewTool("get_card",
-		mcp.WithDescription("Get full details of a specific Flesh and Blood card by unique ID or name"),
+		mcp.WithDescription("Get full details of a specific Flesh and Blood card by unique ID or name. Cards that share a name, usually the red, yellow and blue pitches, are listed under other_versions; fetch one by its unique_id for its full details."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The unique_id or exact name of the card")),
 	)
 
@@ -244,10 +279,21 @@ func (s *Server) registerGetCard(mcpServer *server.MCPServer) {
 			return mcp.NewToolResultError(fmt.Sprintf("card not found: %s", id)), nil
 		}
 
-		return mcp.NewToolResultText(formatJSON(formatCardFull(card))), nil
+		result := formatCardFull(card)
+		if sameName := s.store.GetCardsByName(card.Name); len(sameName) > 1 {
+			others := make([]map[string]any, 0, len(sameName)-1)
+			for _, other := range sameName {
+				if other != card {
+					others = append(others, formatCardSummary(other))
+				}
+			}
+			result["other_versions"] = others
+		}
+
+		return mcp.NewToolResultText(formatJSON(result)), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_card", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerListSets(mcpServer *server.MCPServer) {
@@ -271,7 +317,7 @@ func (s *Server) registerListSets(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("list_sets", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerSearchSets(mcpServer *server.MCPServer) {
@@ -308,14 +354,23 @@ func (s *Server) registerSearchSets(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_sets", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
+
+// A card summary is about 200 characters, and the largest sets hold over 400
+// cards, so get_set returns a set's cards a page at a time.
+const (
+	getSetDefaultLimit = 50
+	getSetMaxLimit     = 100
+)
 
 func (s *Server) registerGetSet(mcpServer *server.MCPServer) {
 	tool := mcp.NewTool("get_set",
-		mcp.WithDescription("Get details of a specific set including its cards"),
+		mcp.WithDescription("Get details of a specific set. With include_cards, also lists its cards a page at a time: card_count is the number of cards in the set, and offset pages through them."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The set code (e.g., 'WTR', 'ARC')")),
 		mcp.WithBoolean("include_cards", mcp.Description("Whether to include the list of cards in this set (default false)")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of cards to include (default 50, max 100)")),
+		mcp.WithNumber("offset", mcp.Description("Number of cards to skip, for paging through a set")),
 	)
 
 	handler := func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -335,21 +390,25 @@ func (s *Server) registerGetSet(mcpServer *server.MCPServer) {
 			"printings": set.Printings,
 		}
 
-		if getBoolArg(request.Params.Arguments, "include_cards") {
+		if args := request.Params.Arguments; getBoolArg(args, "include_cards") {
 			cards := s.store.GetCardsInSet(id)
-			var cardSummaries []map[string]any
-			for _, card := range cards {
+			offset := min(max(getIntArg(args, "offset", 0), 0), len(cards))
+			page := cards[offset:min(offset+limitArg(args, getSetDefaultLimit, getSetMaxLimit), len(cards))]
+
+			cardSummaries := make([]map[string]any, 0, len(page))
+			for _, card := range page {
 				cardSummaries = append(cardSummaries, formatCardSummary(card))
 			}
 			result["cards"] = cardSummaries
-			result["card_count"] = len(cardSummaries)
+			result["card_count"] = len(cards)
+			result["offset"] = offset
 			recordResultCount(ctx, len(cardSummaries))
 		}
 
 		return mcp.NewToolResultText(formatJSON(result)), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_set", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerSearchCardText(mcpServer *server.MCPServer) {
@@ -367,11 +426,7 @@ func (s *Server) registerSearchCardText(mcpServer *server.MCPServer) {
 
 		filter := data.CardFilter{
 			TextQuery: query,
-			Limit:     getIntArg(request.Params.Arguments, "limit", 20),
-		}
-
-		if filter.Limit > 50 {
-			filter.Limit = 50
+			Limit:     limitArg(request.Params.Arguments, 20, 50),
 		}
 
 		cards, _ := s.store.SearchCards(filter)
@@ -389,7 +444,7 @@ func (s *Server) registerSearchCardText(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_card_text", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetFormatLegality(mcpServer *server.MCPServer) {
@@ -437,7 +492,7 @@ func (s *Server) registerGetFormatLegality(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_format_legality", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerListKeywords(mcpServer *server.MCPServer) {
@@ -461,7 +516,7 @@ func (s *Server) registerListKeywords(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("list_keywords", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetKeyword(mcpServer *server.MCPServer) {
@@ -487,7 +542,7 @@ func (s *Server) registerGetKeyword(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_keyword", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 // Helper functions
@@ -519,6 +574,17 @@ func getIntArg(args any, key string, defaultVal int) int {
 		}
 	}
 	return defaultVal
+}
+
+// limitArg reads the "limit" argument. A missing, zero or negative limit means
+// defaultVal, since the store treats a limit of 0 as "no limit", and the
+// result is capped at maxVal.
+func limitArg(args any, defaultVal, maxVal int) int {
+	n := getIntArg(args, "limit", defaultVal)
+	if n <= 0 {
+		return defaultVal
+	}
+	return min(n, maxVal)
 }
 
 func getBoolArg(args any, key string) bool {

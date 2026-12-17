@@ -51,7 +51,7 @@ docker run -p 8081:8081 -e MCP_MODE=http ghcr.io/oleiade/goagain-mcp
 | Endpoint | Description |
 |----------|-------------|
 | `GET /` | Landing page (HTML) or API info (JSON with `Accept: application/json`) |
-| `GET /health` | Health check with data statistics |
+| `GET /health` | Health check with data statistics and version |
 | `GET /docs` | Interactive Swagger UI documentation |
 | `GET /openapi.yaml` | OpenAPI 3.0 specification |
 | `GET /cards` | List/search cards |
@@ -63,13 +63,34 @@ docker run -p 8081:8081 -e MCP_MODE=http ghcr.io/oleiade/goagain-mcp
 | `GET /keywords/{name}` | Get keyword description |
 | `GET /abilities` | List all abilities |
 
+### Detecting Data Updates
+
+`GET /health`, and `GET /` with `Accept: application/json`, report which content is being served:
+
+```json
+"data": {
+  "version": "b527f894a8bf",
+  "updated_at": "2026-12-17",
+  "rules_version": "2.15.1"
+}
+```
+
+`version` is a hash of the card data.
+It changes when sets are added, and also on errata and legality updates.
+Compare it for equality only, and use `updated_at` to tell which of two is newer.
+
+Every successful `/v1/*` response also carries an `ETag`.
+Send it back in `If-None-Match` to get an empty `304 Not Modified` while nothing has changed.
+The tag also changes with each goagain release.
+
 ### Card Search Parameters
 
 | Parameter | Description |
 |-----------|-------------|
 | `name` | Filter by card name (partial match) |
 | `type` | Filter by card type (e.g., `Action`, `Attack`, `Equipment`) |
-| `class` | Filter by class (e.g., `Warrior`, `Ninja`, `Wizard`) |
+| `class` | Filter by class (e.g., `Warrior`, `Ninja`, `Wizard`); matches hybrid cards of either class |
+| `talent` | Filter by talent (e.g., `Draconic`, `Ice`, `Light`) |
 | `set` | Filter by set code (e.g., `WTR`, `ARC`, `MON`) |
 | `pitch` | Filter by pitch value (`1`, `2`, or `3`) |
 | `keyword` | Filter by keyword (e.g., `Go again`, `Dominate`) |
@@ -105,11 +126,11 @@ The MCP server allows AI assistants to query Flesh and Blood card data. It suppo
 
 | Tool | Description |
 |------|-------------|
-| `search_cards` | Search cards by name, type, class, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination |
-| `get_card` | Get full details of a card by ID or name |
+| `search_cards` | Search cards by name, type, class, talent, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination |
+| `get_card` | Get full details of a card by ID or name, listing the other versions that share its name |
 | `list_sets` | List all card sets |
 | `search_sets` | Search sets by name or code |
-| `get_set` | Get set details with optional card list |
+| `get_set` | Get set details with an optional card list, paged with `limit` and `offset` |
 | `search_card_text` | Full-text search in card abilities |
 | `get_format_legality` | Check card legality across all formats |
 | `get_banned_list` | List cards banned, suspended, restricted, or Living Legend in a format |
@@ -117,7 +138,7 @@ The MCP server allows AI assistants to query Flesh and Blood card data. It suppo
 | `list_keywords` | List all game keywords |
 | `get_keyword` | Get keyword description |
 | `search_rules` | Search the official Comprehensive Rules by keyword |
-| `get_rule` | Get a specific rule by number, including its sub-rules |
+| `get_rule` | Get a specific rule by number, including its sub-rules. A rule too long to return whole, like a chapter, returns an outline of its sub-rules |
 
 ### Claude Desktop Integration
 
@@ -194,8 +215,8 @@ All configuration is via environment variables. See `.env.example` for a complet
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | _(none)_ | OTLP endpoint (e.g., `localhost:4318`). If unset, telemetry goes to stdout |
-| `OTEL_EXPORTER_OTLP_INSECURE` | `false` | Disable TLS on OTLP export. Set `true` only for plaintext/loopback collectors (e.g. a local Alloy) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | _(none)_ | OTLP endpoint: a `host:port` (e.g., `localhost:4318`) or a base URL (e.g., `https://otlp.example.com/otlp`), to which `/v1/traces`, `/v1/metrics` and `/v1/logs` are appended. If unset, telemetry goes to stdout |
+| `OTEL_EXPORTER_OTLP_INSECURE` | `false` | Disable TLS on OTLP export to a `host:port` endpoint. Set `true` only for plaintext/loopback collectors (e.g. a local Alloy). Ignored for a URL endpoint, whose `http`/`https` scheme decides |
 | `OTEL_SERVICE_NAME` | `goagain-api` / `goagain-mcp` | Service name for traces, metrics, and logs |
 | `OTEL_SERVICE_VERSION` | `0.1.0` | Service version reported in telemetry |
 | `OTEL_ENVIRONMENT` | `development` | Deployment environment (e.g., `production`, `staging`) |

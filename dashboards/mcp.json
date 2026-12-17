@@ -446,7 +446,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "app": "grafana-assistant-app",
-                        "expr": "sum(mcp_sessions_active{job=\"goagain-mcp\"}) or vector(0)",
+                        "expr": "sum(increase(http_server_rate_limit_rejected_total{job=\"goagain-mcp\"}[$__range])) or vector(0)",
                         "instant": false,
                         "queryType": "range",
                         "range": true
@@ -461,10 +461,10 @@
               "transformations": []
             }
           },
-          "description": "How many MCP sessions are active right now? Depends on the Phase 1 session-metrics fix; stays 0 until that ships.",
+          "description": "How many requests did the per-IP rate limiter reject over the range? Non-zero means a client is hammering the server or RATE_LIMIT_RPS is too low.",
           "id": 5,
           "links": [],
-          "title": "Active sessions",
+          "title": "Rate limited",
           "vizConfig": {
             "group": "stat",
             "kind": "VizConfig",
@@ -480,6 +480,10 @@
                       {
                         "color": "green",
                         "value": 0
+                      },
+                      {
+                        "color": "orange",
+                        "value": 1
                       }
                     ]
                   },
@@ -1314,9 +1318,9 @@
                       "kind": "DataQuery",
                       "spec": {
                         "app": "grafana-assistant-app",
-                        "expr": "sum(mcp_sessions_active{job=\"goagain-mcp\"})",
+                        "expr": "histogram_quantile(0.50, sum by(le) (rate(http_server_request_duration_seconds_bucket{job=\"goagain-mcp\", http_route=\"/mcp\"}[$__rate_interval])))",
                         "instant": false,
-                        "legendFormat": "Active",
+                        "legendFormat": "p50",
                         "queryType": "range",
                         "range": true
                       },
@@ -1337,9 +1341,9 @@
                       "kind": "DataQuery",
                       "spec": {
                         "app": "grafana-assistant-app",
-                        "expr": "sum(increase(mcp_sessions_total{job=\"goagain-mcp\"}[$__interval]))",
+                        "expr": "histogram_quantile(0.95, sum by(le) (rate(http_server_request_duration_seconds_bucket{job=\"goagain-mcp\", http_route=\"/mcp\"}[$__rate_interval])))",
                         "instant": false,
-                        "legendFormat": "New per interval",
+                        "legendFormat": "p95",
                         "queryType": "range",
                         "range": true
                       },
@@ -1353,10 +1357,10 @@
               "transformations": []
             }
           },
-          "description": "How many MCP sessions were active, and how many new sessions started? Empty until the Phase 1 session metrics ship.",
+          "description": "How long do /mcp HTTP requests take end to end, JSON-RPC handling included? Compare with Tool latency percentiles to spot overhead outside the tools.",
           "id": 11,
           "links": [],
-          "title": "Sessions",
+          "title": "/mcp latency",
           "vizConfig": {
             "group": "timeseries",
             "kind": "VizConfig",
@@ -1413,22 +1417,9 @@
                       }
                     ]
                   },
-                  "unit": "short"
+                  "unit": "s"
                 },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "New per interval"
-                    },
-                    "properties": [
-                      {
-                        "id": "custom.drawStyle",
-                        "value": "bars"
-                      }
-                    ]
-                  }
-                ]
+                "overrides": []
               },
               "options": {
                 "annotations": {

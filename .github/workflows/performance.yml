@@ -60,6 +60,50 @@ jobs:
         env:
           API_URL: http://localhost:8080
 
+  mcp-smoke-test:
+    name: MCP Smoke Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.4"
+
+      - name: Build MCP server
+        run: go build -o goagain-mcp ./cmd/mcp
+
+      - name: Start MCP server
+        # All k6 VUs share one source IP; lift the per-IP limiter so the test
+        # measures the server rather than the rate limiter.
+        env:
+          MCP_MODE: http
+          RATE_LIMIT_RPS: "100000"
+        run: |
+          ./goagain-mcp &
+          echo "Waiting for MCP server to start..."
+          for i in {1..30}; do
+            if curl -s http://localhost:8081/health > /dev/null; then
+              echo "MCP server is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "ERROR: MCP server failed to start within 30 seconds"
+          exit 1
+
+      - name: Set up k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Run MCP smoke tests
+        run: k6 run --no-color tests/k6/mcp.js
+        env:
+          MCP_BASE_URL: http://localhost:8081
+
   load-test:
     name: Load Tests
     runs-on: ubuntu-latest

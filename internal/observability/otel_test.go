@@ -4,12 +4,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	otellog "go.opentelemetry.io/otel/log"
+	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	oteltrace "go.opentelemetry.io/otel/trace"
@@ -135,5 +139,102 @@ func TestOTLPTraceExporter_AcceptsInvalidUTF8(t *testing.T) {
 	}
 	if received.Load() != 1 {
 		t.Fatalf("collector received %d requests, want 1", received.Load())
+	}
+}
+
+// The endpoint takes either form the README documents. A base URL gets each
+// signal's path appended, and its scheme decides TLS, overriding INSECURE.
+func TestOTLPExporters_EndpointForms(t *testing.T) {
+	tests := []struct {
+		endpoint string // HOSTPORT is replaced by the fake collector's address
+		insecure string
+		want     []string
+	}{
+		{"HOSTPORT", "true", []string{"/v1/logs", "/v1/metrics", "/v1/traces"}},
+		{"http://HOSTPORT", "false", []string{"/v1/logs", "/v1/metrics", "/v1/traces"}},
+		{"http://HOSTPORT/otlp", "false", []string{"/otlp/v1/logs", "/otlp/v1/metrics", "/otlp/v1/traces"}},
+		{"http://HOSTPORT/otlp/", "", []string{"/otlp/v1/logs", "/otlp/v1/metrics", "/otlp/v1/traces"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.endpoint, func(t *testing.T) {
+			var mu sync.Mutex
+			var got []string
+			srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				got = append(got, r.URL.Path)
+				mu.Unlock()
+			}))
+			defer srv.Close()
+
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", strings.ReplaceAll(tt.endpoint, "HOSTPORT", srv.Listener.Addr().String()))
+			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", tt.insecure)
+			cfg := LoadOTelConfig("test")
+			ctx := context.Background()
+			res := resource.Empty()
+
+			tp, err := newTracerProvider(ctx, cfg, res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mp, err := newMeterProvider(ctx, cfg, res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lp, err := newLoggerProvider(ctx, cfg, res)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, span := tp.Tracer("test").Start(ctx, "span")
+			span.End()
+			counter, err := mp.Meter("test").Int64Counter("requests")
+			if err != nil {
+				t.Fatal(err)
+			}
+			counter.Add(ctx, 1)
+			var rec otellog.Record
+			rec.SetEventName("hello")
+			lp.Logger("test").Emit(ctx, rec)
+
+			for name, flush := range map[string]func(context.Context) error{
+				"traces": tp.ForceFlush, "metrics": mp.ForceFlush, "logs": lp.ForceFlush,
+			} {
+				if err := flush(ctx); err != nil {
+					t.Errorf("flush %s: %v", name, err)
+				}
+			}
+			_ = tp.Shutdown(ctx)
+			_ = mp.Shutdown(ctx)
+			_ = lp.Shutdown(ctx)
+
+			mu.Lock()
+			defer mu.Unlock()
+			slices.Sort(got)
+			got = slices.Compact(got)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("collector paths = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// A host:port endpoint, including one url.Parse reads as an opaque URL with
+// a "host.docker.internal" scheme, must keep going through WithEndpoint.
+func TestSignalURL(t *testing.T) {
+	tests := []struct {
+		endpoint, want string
+		ok             bool
+	}{
+		{"localhost:4318", "", false},
+		{"127.0.0.1:4318", "", false},
+		{"host.docker.internal:4318", "", false},
+		{"https://otlp.example.com/otlp", "https://otlp.example.com/otlp/v1/traces", true},
+		{"http://collector:4318", "http://collector:4318/v1/traces", true},
+	}
+	for _, tt := range tests {
+		got, ok := signalURL(tt.endpoint, "v1/traces")
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("signalURL(%q) = %q, %v; want %q, %v", tt.endpoint, got, ok, tt.want, tt.ok)
+		}
 	}
 }

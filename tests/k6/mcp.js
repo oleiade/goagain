@@ -237,6 +237,10 @@ function testToolsList() {
         "get_format_legality",
         "list_keywords",
         "get_keyword",
+        "get_banned_list",
+        "draw_probability",
+        "search_rules",
+        "get_rule",
       ];
 
       for (const expected of expectedTools) {
@@ -245,6 +249,16 @@ function testToolsList() {
             names.includes(expected),
         });
       }
+
+      check(rpc.result.tools, {
+        "every tool is annotated read-only": (tools) =>
+          tools.every(
+            (t) =>
+              t.annotations &&
+              t.annotations.readOnlyHint === true &&
+              t.annotations.destructiveHint === false,
+          ),
+      });
     }
   });
 }
@@ -325,6 +339,27 @@ function testGetSet() {
       "get_set has result": () => rpc && rpc.result !== undefined,
     });
     errorRate.add(!ok);
+
+    const paged = callTool(sessionId, "get_set", {
+      id: "WTR",
+      include_cards: true,
+      limit: 5,
+      offset: 5,
+    });
+    let page;
+    try {
+      page = JSON.parse(paged.rpc.result.content[0].text);
+    } catch (_) {
+      page = null;
+    }
+    const pagedOk = check(paged.response, {
+      "get_set pages its cards": () =>
+        page !== null &&
+        page.cards.length === 5 &&
+        page.offset === 5 &&
+        page.card_count > 10,
+    });
+    errorRate.add(!pagedOk);
   });
 }
 

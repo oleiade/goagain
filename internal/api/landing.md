@@ -13,10 +13,10 @@ Free API for Flesh and Blood TCG card data. No API key required. REST endpoints 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/` | Landing page (HTML) or API info (JSON with `Accept: application/json`) |
-| GET | `/health` | Health check with stats |
+| GET | `/health` | Health check with stats and data version |
 | GET | `/docs` | Interactive API documentation |
 | GET | `/openapi.yaml` | OpenAPI 3.0 specification |
-| GET | `/v1/cards` | List/search cards (params: name, type, class, set, pitch, keyword, q, legal_in, limit, offset) |
+| GET | `/v1/cards` | List/search cards (params: name, type, class, talent, set, pitch, keyword, q, legal_in, limit, offset) |
 | GET | `/v1/cards/{id}` | Get card by unique_id or name |
 | GET | `/v1/cards/{id}/legality` | Get card legality across all formats |
 | GET | `/v1/sets` | List/search sets (params: name, id, q) |
@@ -25,15 +25,17 @@ Free API for Flesh and Blood TCG card data. No API key required. REST endpoints 
 | GET | `/v1/keywords/{name}` | Get keyword description |
 | GET | `/v1/abilities` | List all abilities |
 
+To detect new card data, compare `data.version` from `/health`, or send the `ETag` of any `/v1/*` response back in `If-None-Match` and expect a 304 while nothing has changed.
+
 ## MCP Tools
 
 The MCP server exposes the following tools for AI assistants:
 
-- `search_cards` - Search cards by name, type, class, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination
+- `search_cards` - Search cards by name, type, class, talent, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination
 - `get_card` - Get full card details by unique_id or name
 - `list_sets` - List all card sets
 - `search_sets` - Search sets by name, id, or query
-- `get_set` - Get set details with optional card list
+- `get_set` - Get set details with an optional card list, paged with `limit` and `offset`
 - `search_card_text` - Full-text search in card ability text
 - `get_format_legality` - Check card legality across all formats
 - `get_banned_list` - List cards banned, suspended, restricted, or Living Legend in a format

@@ -83,3 +83,16 @@ func TestDrawProbability_CopiesExceedsDeckSizeIsError(t *testing.T) {
 		t.Errorf("expected IsError for copies > deck_size, got success")
 	}
 }
+
+func TestDrawProbability_DeckSizeIsBounded(t *testing.T) {
+	s := newProbabilityTestServer(t)
+	args := func(deckSize int) map[string]any {
+		return map[string]any{"deck_size": float64(deckSize), "copies": float64(deckSize / 2), "draws": float64(deckSize / 2)}
+	}
+	if result := callDrawProbability(t, s, args(maxDeckSize)); result.IsError {
+		t.Errorf("deck_size %d should be accepted", maxDeckSize)
+	}
+	if result := callDrawProbability(t, s, args(maxDeckSize+1)); !result.IsError {
+		t.Errorf("deck_size %d should be rejected", maxDeckSize+1)
+	}
+}

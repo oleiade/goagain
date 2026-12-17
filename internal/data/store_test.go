@@ -110,7 +110,7 @@ func TestSearchCards(t *testing.T) {
 			filter: CardFilter{Class: "Warrior", Limit: 10},
 			want: func(cards []*domain.Card, total int) bool {
 				for _, c := range cards {
-					if c.GetClass() != "Warrior" {
+					if !c.HasClass("Warrior") {
 						return false
 					}
 				}
@@ -342,5 +342,168 @@ func TestCardLegality(t *testing.T) {
 
 	if !legality.Legal {
 		t.Errorf("Card %q should be legal in Blitz", card.Name)
+	}
+}
+
+// TestSearchCards_CombinedFiltersNarrow guards against an index-seeded search
+// skipping the other filters: every filter must hold for every result.
+func TestSearchCards_CombinedFiltersNarrow(t *testing.T) {
+	store, err := NewStore(nil)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	inSet := func(c *domain.Card, set string) bool {
+		for _, p := range c.Printings {
+			if p.SetID == set {
+				return true
+			}
+		}
+		return false
+	}
+
+	cases := []struct {
+		name   string
+		filter CardFilter
+		match  func(*domain.Card) bool
+	}{
+		{"class and type", CardFilter{Class: "Ninja", Type: "Equipment"}, func(c *domain.Card) bool {
+			return c.HasClass("Ninja") && c.HasType("Equipment")
+		}},
+		{"class and set", CardFilter{Class: "Ninja", SetID: "WTR"}, func(c *domain.Card) bool {
+			return c.HasClass("Ninja") && inSet(c, "WTR")
+		}},
+		{"type and set", CardFilter{Type: "Equipment", SetID: "WTR"}, func(c *domain.Card) bool {
+			return c.HasType("Equipment") && inSet(c, "WTR")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.filter.Limit = 10000
+			cards, total := store.SearchCards(tc.filter)
+			if total == 0 {
+				t.Fatalf("expected matches for %+v", tc.filter)
+			}
+			for _, c := range cards {
+				if !tc.match(c) {
+					t.Errorf("card %s (%s) does not satisfy every filter", c.UniqueID, c.Name)
+				}
+			}
+		})
+	}
+}
+
+func TestSearchCards_IgnoresCase(t *testing.T) {
+	store, err := NewStore(nil)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	pairs := [][2]CardFilter{
+		{{Class: "Ninja"}, {Class: "nInJa"}},
+		{{Type: "Equipment"}, {Type: "equipment"}},
+		{{SetID: "WTR"}, {SetID: "wtr"}},
+	}
+	for _, p := range pairs {
+		_, want := store.SearchCards(p[0])
+		_, got := store.SearchCards(p[1])
+		if want == 0 || got != want {
+			t.Errorf("%+v matched %d cards, %+v matched %d; want equal and non-zero", p[0], want, p[1], got)
+		}
+	}
+}
+
+func TestSearchCards_SetResultsAreUnique(t *testing.T) {
+	store, err := NewStore(nil)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	for setID := range store.SetsByID {
+		cards, _ := store.SearchCards(CardFilter{SetID: setID, Limit: 10000})
+		seen := make(map[string]bool, len(cards))
+		for _, c := range cards {
+			if seen[c.UniqueID] {
+				t.Errorf("set %s: card %s (%s) returned twice", setID, c.UniqueID, c.Name)
+			}
+			seen[c.UniqueID] = true
+		}
+	}
+}
+
+// TestSearchCards_KeywordOrderIsStable guards pagination: if the order of a
+// keyword search changed between calls, pages could skip or repeat cards.
+func TestSearchCards_KeywordOrderIsStable(t *testing.T) {
+	store, err := NewStore(nil)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	ids := func() string {
+		cards, _ := store.SearchCards(CardFilter{Keyword: "ward", Limit: 20})
+		var b strings.Builder
+		for _, c := range cards {
+			b.WriteString(c.UniqueID + ",")
+		}
+		return b.String()
+	}
+	first := ids()
+	if first == "" {
+		t.Fatal("expected cards with a keyword containing \"ward\"")
+	}
+	for range 20 {
+		if got := ids(); got != first {
+			t.Fatalf("keyword search order changed between calls:\n%s\n%s", first, got)
+		}
+	}
+}
+
+// TestSearchCards_ClassMatchesEveryCardOfThatClass guards against matching
+// only a card's first class-like type: "Ice Wizard" cards are Wizard cards,
+// and a hybrid card belongs to both of its classes.
+func TestSearchCards_ClassMatchesEveryCardOfThatClass(t *testing.T) {
+	store, err := NewStore(nil)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	checked := 0
+	for key, cards := range store.CardsByType {
+		// Index keys are lowercase; recover the spelling the data uses.
+		typeName := ""
+		for _, t := range cards[0].Types {
+			if strings.EqualFold(t, key) {
+				typeName = t
+			}
+		}
+		if !domain.IsClass(typeName) {
+			continue
+		}
+		checked++
+		_, total := store.SearchCards(CardFilter{Class: typeName})
+		if total != len(cards) {
+			t.Errorf("class=%s matched %d cards, want the %d cards of that type", typeName, total, len(cards))
+		}
+	}
+	if checked < 17 {
+		t.Errorf("checked %d classes, want every class of rule 2.11.6a", checked)
+	}
+}
+
+func TestSearchCards_TalentMatchesEveryCardWithThatTalent(t *testing.T) {
+	store, err := NewStore(nil)
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+
+	for _, talent := range []string{"Draconic", "Ice", "Light", "Chaos", "Revered", "Reviled"} {
+		want := len(store.CardsByType[strings.ToLower(talent)])
+		_, total := store.SearchCards(CardFilter{Talent: talent})
+		if want == 0 || total != want {
+			t.Errorf("talent=%s matched %d cards, want the %d cards of that type", talent, total, want)
+		}
+		if _, n := store.SearchCards(CardFilter{Class: talent}); n != 0 {
+			t.Errorf("class=%s matched %d cards; %s is a talent, not a class", talent, n, talent)
+		}
 	}
 }

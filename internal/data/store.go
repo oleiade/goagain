@@ -29,6 +29,7 @@ type Store struct {
 	Abilities []*domain.Ability
 	Types     []*domain.Type
 	Rules     []Rule
+	Version   Version
 
 	// Indexes
 	CardsByID      map[string]*domain.Card
@@ -57,6 +58,10 @@ func NewStore(metrics *observability.Metrics) (*Store, error) {
 		CardsByClass:   make(map[string][]*domain.Card),
 		CardsByType:    make(map[string][]*domain.Card),
 		CardsByKeyword: make(map[string][]*domain.Card),
+	}
+
+	if err := s.loadVersion(); err != nil {
+		return nil, fmt.Errorf("loading version: %w", err)
 	}
 
 	if err := s.loadTypes(); err != nil {
@@ -113,17 +118,21 @@ func (s *Store) loadCards() error {
 		nameLower := strings.ToLower(card.Name)
 		s.CardsByName[nameLower] = append(s.CardsByName[nameLower], card)
 
+		// A card printed several times in one set is indexed once for it.
 		for _, printing := range card.Printings {
-			s.CardsBySetID[printing.SetID] = append(s.CardsBySetID[printing.SetID], card)
+			if inSet := s.CardsBySetID[printing.SetID]; len(inSet) == 0 || inSet[len(inSet)-1] != card {
+				s.CardsBySetID[printing.SetID] = append(inSet, card)
+			}
 		}
 
-		// Build new indexes
-		if cardClass := card.GetClass(); cardClass != "" {
-			s.CardsByClass[cardClass] = append(s.CardsByClass[cardClass], card)
-		}
-
-		for _, cardType := range card.Types {
-			s.CardsByType[cardType] = append(s.CardsByType[cardType], card)
+		// Types and classes are indexed lowercase so lookups ignore case. A
+		// hybrid card is indexed under each of its classes.
+		for _, t := range card.Types {
+			key := strings.ToLower(t)
+			s.CardsByType[key] = append(s.CardsByType[key], card)
+			if domain.IsClass(t) {
+				s.CardsByClass[key] = append(s.CardsByClass[key], card)
+			}
 		}
 
 		for _, keyword := range card.CardKeywords {
@@ -253,6 +262,7 @@ type CardFilter struct {
 	Name      string
 	Type      string
 	Class     string
+	Talent    string
 	SetID     string
 	Pitch     string
 	Cost      string
@@ -271,43 +281,16 @@ type CardFilter struct {
 func (s *Store) SearchCards(filter CardFilter) ([]*domain.Card, int) {
 	var results []*domain.Card
 
-	// Use indexes to get an initial, smaller set of candidates
-	var candidates []*domain.Card
-	var usingIndex bool
-
-	if filter.Class != "" {
-		candidates = s.CardsByClass[filter.Class]
-		usingIndex = true
-	} else if filter.Type != "" {
-		candidates = s.CardsByType[filter.Type]
-		usingIndex = true
-	} else if filter.Keyword != "" {
-		// Partial keyword match: union all keywords whose name contains the query,
-		// deduplicated by card UniqueID. Map iteration order is random, so deduping
-		// is required for determinism as well as correctness.
-		needle := strings.ToLower(filter.Keyword)
-		seen := make(map[string]struct{})
-		for kw, cards := range s.CardsByKeyword {
-			if !strings.Contains(strings.ToLower(kw), needle) {
-				continue
-			}
-			for _, c := range cards {
-				if _, dup := seen[c.UniqueID]; dup {
-					continue
-				}
-				seen[c.UniqueID] = struct{}{}
-				candidates = append(candidates, c)
-			}
-			usingIndex = true
-		}
-	} else if filter.SetID != "" {
+	// An index only seeds the candidates. matchesFilter still checks every
+	// filter, so combining filters narrows the results.
+	candidates := s.Cards
+	switch {
+	case filter.Class != "":
+		candidates = s.CardsByClass[strings.ToLower(filter.Class)]
+	case filter.Type != "":
+		candidates = s.CardsByType[strings.ToLower(filter.Type)]
+	case filter.SetID != "":
 		candidates = s.CardsBySetID[strings.ToUpper(filter.SetID)]
-		usingIndex = true
-	}
-
-	// If no index was used, fall back to a full scan
-	if !usingIndex {
-		candidates = s.Cards
 	}
 
 	// Now, filter the candidates
@@ -343,32 +326,24 @@ func (s *Store) matchesFilter(card *domain.Card, filter CardFilter) bool {
 		}
 	}
 
-	// Type filter (if not already handled by index)
-	if filter.Type != "" && s.CardsByType[filter.Type] == nil {
-		if !card.HasType(filter.Type) {
-			return false
-		}
+	if filter.Type != "" && !slices.ContainsFunc(card.Types, func(t string) bool {
+		return strings.EqualFold(t, filter.Type)
+	}) {
+		return false
 	}
 
-	// Class filter (if not already handled by index)
-	if filter.Class != "" && s.CardsByClass[filter.Class] == nil {
-		if !strings.EqualFold(card.GetClass(), filter.Class) {
-			return false
-		}
+	if filter.Class != "" && !card.HasClass(filter.Class) {
+		return false
 	}
 
-	// Set filter (if not already handled by index)
-	if filter.SetID != "" && s.CardsBySetID[strings.ToUpper(filter.SetID)] == nil {
-		found := false
-		for _, printing := range card.Printings {
-			if strings.EqualFold(printing.SetID, filter.SetID) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
+	if filter.Talent != "" && !card.HasTalent(filter.Talent) {
+		return false
+	}
+
+	if filter.SetID != "" && !slices.ContainsFunc(card.Printings, func(p domain.Printing) bool {
+		return strings.EqualFold(p.SetID, filter.SetID)
+	}) {
+		return false
 	}
 
 	// Pitch filter
@@ -405,7 +380,7 @@ func (s *Store) matchesFilter(card *domain.Card, filter CardFilter) bool {
 		}
 	}
 
-	// Keyword filter (more thorough than the index check)
+	// Keyword filter (partial, case-insensitive)
 	if filter.Keyword != "" {
 		hasKeyword := slices.ContainsFunc(card.CardKeywords, func(k string) bool {
 			return strings.Contains(strings.ToLower(k), strings.ToLower(filter.Keyword))

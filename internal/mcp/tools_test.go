@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -62,6 +63,27 @@ func TestGetIntArg(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := getIntArg(tc.args, tc.key, tc.defaultVal); got != tc.want {
 				t.Errorf("getIntArg = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLimitArg(t *testing.T) {
+	cases := []struct {
+		name string
+		args any
+		want int
+	}{
+		{"missing uses default", map[string]any{}, 20},
+		{"in range", map[string]any{"limit": float64(7)}, 7},
+		{"zero uses default", map[string]any{"limit": float64(0)}, 20},
+		{"negative uses default", map[string]any{"limit": float64(-1)}, 20},
+		{"over max is capped", map[string]any{"limit": float64(500)}, 50},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := limitArg(tc.args, 20, 50); got != tc.want {
+				t.Errorf("limitArg = %d, want %d", got, tc.want)
 			}
 		})
 	}
@@ -472,3 +494,196 @@ func TestNewServer_NilMetricsSkipsHooks(t *testing.T) {
 }
 
 var _ mcpserver.ClientSession = (*fakeSession)(nil)
+
+// TestSearchTools_NonPositiveLimitIsBounded guards against limit 0 or -1
+// reaching the store, which treats them as "no limit" and returned the whole
+// card pool in one response.
+func TestSearchTools_NonPositiveLimitIsBounded(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"search_cards", map[string]any{"limit": float64(0)}},
+		{"search_cards", map[string]any{"limit": float64(-1)}},
+		{"search_card_text", map[string]any{"query": "a", "limit": float64(-1)}},
+	} {
+		result := callTool(t, s, tc.tool, tc.args)
+		if result.IsError {
+			t.Fatalf("%s %v: unexpected error result", tc.tool, tc.args)
+		}
+		var payload struct {
+			Count int `json:"count"`
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if payload.Count != 20 {
+			t.Errorf("%s %v returned %d results, want the default 20", tc.tool, tc.args, payload.Count)
+		}
+	}
+}
+
+func TestGetCard_ListsOtherVersionsOfTheSameName(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	var shared, unique string
+	for _, cards := range s.store.CardsByName {
+		switch {
+		case len(cards) == 3 && shared == "":
+			shared = cards[0].Name
+		case len(cards) == 1 && unique == "":
+			unique = cards[0].Name
+		}
+	}
+	if shared == "" || unique == "" {
+		t.Fatal("expected the data set to hold a three-pitch name and a unique name")
+	}
+
+	decode := func(name string) (id string, others []string) {
+		result := callTool(t, s, "get_card", map[string]any{"id": name})
+		if result.IsError {
+			t.Fatalf("get_card %q: unexpected error result", name)
+		}
+		var payload struct {
+			UniqueID      string `json:"unique_id"`
+			OtherVersions []struct {
+				UniqueID string `json:"unique_id"`
+			} `json:"other_versions"`
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		for _, o := range payload.OtherVersions {
+			others = append(others, o.UniqueID)
+		}
+		return payload.UniqueID, others
+	}
+
+	id, others := decode(shared)
+	if len(others) != 2 {
+		t.Errorf("get_card %q listed %d other versions, want 2", shared, len(others))
+	}
+	for _, o := range others {
+		if o == id {
+			t.Errorf("get_card %q listed the returned card %s as another version", shared, id)
+		}
+	}
+
+	if _, others := decode(unique); others != nil {
+		t.Errorf("get_card %q listed other versions %v for a unique name", unique, others)
+	}
+}
+
+func TestNewServer_EveryToolIsReadOnly(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	tools := s.MCPServer().ListTools()
+	if len(tools) == 0 {
+		t.Fatal("no tools registered")
+	}
+	for name, tool := range tools {
+		a := tool.Tool.Annotations
+		if a.ReadOnlyHint == nil || !*a.ReadOnlyHint {
+			t.Errorf("%s: readOnlyHint is not true", name)
+		}
+		if a.DestructiveHint == nil || *a.DestructiveHint {
+			t.Errorf("%s: destructiveHint is not false", name)
+		}
+	}
+}
+
+func TestSearchCards_TalentFilterReachesTheStore(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	result := callTool(t, s, "search_cards", map[string]any{"talent": "Draconic"})
+	if result.IsError {
+		t.Fatal("unexpected error result")
+	}
+	var payload struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	_, want := s.store.SearchCards(data.CardFilter{Talent: "Draconic"})
+	if want == 0 || payload.Total != want {
+		t.Errorf("search_cards talent=Draconic total = %d, want %d", payload.Total, want)
+	}
+}
+
+type getSetPayload struct {
+	CardCount int `json:"card_count"`
+	Offset    int `json:"offset"`
+	Cards     []struct {
+		UniqueID string `json:"unique_id"`
+	} `json:"cards"`
+}
+
+func decodeGetSet(t *testing.T, s *Server, args map[string]any) (getSetPayload, string) {
+	t.Helper()
+	result := callTool(t, s, "get_set", args)
+	if result.IsError {
+		t.Fatalf("get_set %v returned an error: %v", args, result.Content)
+	}
+	text := result.Content[0].(mcpgo.TextContent).Text
+	var payload getSetPayload
+	if err := json.Unmarshal([]byte(text), &payload); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, text)
+	}
+	return payload, text
+}
+
+func TestGetSet_PagesThroughEveryCardOnce(t *testing.T) {
+	s := newRulesTestServer(t)
+	want := len(s.store.GetCardsInSet("LGS"))
+	if want <= getSetMaxLimit {
+		t.Fatalf("expected LGS to need more than one page, it has %d cards", want)
+	}
+
+	seen := make(map[string]bool)
+	for offset := 0; offset < want; offset += getSetMaxLimit {
+		page, _ := decodeGetSet(t, s, map[string]any{
+			"id": "LGS", "include_cards": true, "limit": float64(getSetMaxLimit), "offset": float64(offset),
+		})
+		if page.CardCount != want || page.Offset != offset {
+			t.Errorf("page at %d: card_count=%d offset=%d, want %d and %d", offset, page.CardCount, page.Offset, want, offset)
+		}
+		for _, c := range page.Cards {
+			if seen[c.UniqueID] {
+				t.Errorf("card %s returned on two pages", c.UniqueID)
+			}
+			seen[c.UniqueID] = true
+		}
+	}
+	if len(seen) != want {
+		t.Errorf("paging returned %d distinct cards, want %d", len(seen), want)
+	}
+}
+
+func TestGetSet_DefaultPageAndPastTheEnd(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	first, _ := decodeGetSet(t, s, map[string]any{"id": "WTR", "include_cards": true})
+	if len(first.Cards) != getSetDefaultLimit || first.Offset != 0 {
+		t.Errorf("default page: got %d cards at offset %d, want %d at 0", len(first.Cards), first.Offset, getSetDefaultLimit)
+	}
+
+	_, text := decodeGetSet(t, s, map[string]any{"id": "WTR", "include_cards": true, "offset": float64(100_000)})
+	if !strings.Contains(text, `"cards": []`) {
+		t.Errorf("an offset past the end should return an empty cards array, got:\n%s", text)
+	}
+}
+
+func TestGetSet_EveryPageFitsTheBudget(t *testing.T) {
+	// The same 25,000 character budget get_rule keeps to.
+	const budget = 25_000
+	s := newRulesTestServer(t)
+	for _, set := range s.store.Sets {
+		_, text := decodeGetSet(t, s, map[string]any{"id": set.ID, "include_cards": true, "limit": float64(getSetMaxLimit)})
+		if len(text) > budget {
+			t.Errorf("get_set %s returned %d characters at the max page size, over %d", set.ID, len(text), budget)
+		}
+	}
+}
