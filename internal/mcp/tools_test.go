@@ -67,6 +67,27 @@ func TestGetIntArg(t *testing.T) {
 	}
 }
 
+func TestLimitArg(t *testing.T) {
+	cases := []struct {
+		name string
+		args any
+		want int
+	}{
+		{"missing uses default", map[string]any{}, 20},
+		{"in range", map[string]any{"limit": float64(7)}, 7},
+		{"zero uses default", map[string]any{"limit": float64(0)}, 20},
+		{"negative uses default", map[string]any{"limit": float64(-1)}, 20},
+		{"over max is capped", map[string]any{"limit": float64(500)}, 50},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := limitArg(tc.args, 20, 50); got != tc.want {
+				t.Errorf("limitArg = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetBoolArg(t *testing.T) {
 	cases := []struct {
 		name string
@@ -472,3 +493,33 @@ func TestNewServer_NilMetricsSkipsHooks(t *testing.T) {
 }
 
 var _ mcpserver.ClientSession = (*fakeSession)(nil)
+
+// TestSearchTools_NonPositiveLimitIsBounded guards against limit 0 or -1
+// reaching the store, which treats them as "no limit" and returned the whole
+// card pool in one response.
+func TestSearchTools_NonPositiveLimitIsBounded(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"search_cards", map[string]any{"limit": float64(0)}},
+		{"search_cards", map[string]any{"limit": float64(-1)}},
+		{"search_card_text", map[string]any{"query": "a", "limit": float64(-1)}},
+	} {
+		result := callTool(t, s, tc.tool, tc.args)
+		if result.IsError {
+			t.Fatalf("%s %v: unexpected error result", tc.tool, tc.args)
+		}
+		var payload struct {
+			Count int `json:"count"`
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if payload.Count != 20 {
+			t.Errorf("%s %v returned %d results, want the default 20", tc.tool, tc.args, payload.Count)
+		}
+	}
+}

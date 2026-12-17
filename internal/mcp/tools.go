@@ -199,12 +199,8 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 			Rarity:  getStringArg(args, "rarity"),
 			Keyword: getStringArg(args, "keyword"),
 			LegalIn: domain.Format(legalIn),
-			Limit:   getIntArg(args, "limit", 20),
-			Offset:  getIntArg(args, "offset", 0),
-		}
-
-		if filter.Limit > 50 {
-			filter.Limit = 50
+			Limit:   limitArg(args, 20, 50),
+			Offset:  max(getIntArg(args, "offset", 0), 0),
 		}
 
 		cards, total := s.store.SearchCards(filter)
@@ -367,11 +363,7 @@ func (s *Server) registerSearchCardText(mcpServer *server.MCPServer) {
 
 		filter := data.CardFilter{
 			TextQuery: query,
-			Limit:     getIntArg(request.Params.Arguments, "limit", 20),
-		}
-
-		if filter.Limit > 50 {
-			filter.Limit = 50
+			Limit:     limitArg(request.Params.Arguments, 20, 50),
 		}
 
 		cards, _ := s.store.SearchCards(filter)
@@ -519,6 +511,17 @@ func getIntArg(args any, key string, defaultVal int) int {
 		}
 	}
 	return defaultVal
+}
+
+// limitArg reads the "limit" argument. A missing, zero or negative limit means
+// defaultVal, since the store treats a limit of 0 as "no limit", and the
+// result is capped at maxVal.
+func limitArg(args any, defaultVal, maxVal int) int {
+	n := getIntArg(args, "limit", defaultVal)
+	if n <= 0 {
+		return defaultVal
+	}
+	return min(n, maxVal)
 }
 
 func getBoolArg(args any, key string) bool {

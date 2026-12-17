@@ -30,13 +30,7 @@ func (s *Server) registerSearchRules(mcpServer *server.MCPServer) {
 		}
 		terms := strings.Fields(strings.ToLower(query))
 
-		limit := getIntArg(request.Params.Arguments, "limit", searchRulesDefaultLimit)
-		if limit <= 0 {
-			limit = searchRulesDefaultLimit
-		}
-		if limit > searchRulesMaxLimit {
-			limit = searchRulesMaxLimit
-		}
+		limit := limitArg(request.Params.Arguments, searchRulesDefaultLimit, searchRulesMaxLimit)
 
 		type scoredRule struct {
 			rule  data.Rule
