@@ -67,6 +67,27 @@ func TestGetIntArg(t *testing.T) {
 	}
 }
 
+func TestLimitArg(t *testing.T) {
+	cases := []struct {
+		name string
+		args any
+		want int
+	}{
+		{"missing uses default", map[string]any{}, 20},
+		{"in range", map[string]any{"limit": float64(7)}, 7},
+		{"zero uses default", map[string]any{"limit": float64(0)}, 20},
+		{"negative uses default", map[string]any{"limit": float64(-1)}, 20},
+		{"over max is capped", map[string]any{"limit": float64(500)}, 50},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := limitArg(tc.args, 20, 50); got != tc.want {
+				t.Errorf("limitArg = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGetBoolArg(t *testing.T) {
 	cases := []struct {
 		name string
@@ -472,3 +493,102 @@ func TestNewServer_NilMetricsSkipsHooks(t *testing.T) {
 }
 
 var _ mcpserver.ClientSession = (*fakeSession)(nil)
+
+// TestSearchTools_NonPositiveLimitIsBounded guards against limit 0 or -1
+// reaching the store, which treats them as "no limit" and returned the whole
+// card pool in one response.
+func TestSearchTools_NonPositiveLimitIsBounded(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"search_cards", map[string]any{"limit": float64(0)}},
+		{"search_cards", map[string]any{"limit": float64(-1)}},
+		{"search_card_text", map[string]any{"query": "a", "limit": float64(-1)}},
+	} {
+		result := callTool(t, s, tc.tool, tc.args)
+		if result.IsError {
+			t.Fatalf("%s %v: unexpected error result", tc.tool, tc.args)
+		}
+		var payload struct {
+			Count int `json:"count"`
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if payload.Count != 20 {
+			t.Errorf("%s %v returned %d results, want the default 20", tc.tool, tc.args, payload.Count)
+		}
+	}
+}
+
+func TestGetCard_ListsOtherVersionsOfTheSameName(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	var shared, unique string
+	for _, cards := range s.store.CardsByName {
+		switch {
+		case len(cards) == 3 && shared == "":
+			shared = cards[0].Name
+		case len(cards) == 1 && unique == "":
+			unique = cards[0].Name
+		}
+	}
+	if shared == "" || unique == "" {
+		t.Fatal("expected the data set to hold a three-pitch name and a unique name")
+	}
+
+	decode := func(name string) (id string, others []string) {
+		result := callTool(t, s, "get_card", map[string]any{"id": name})
+		if result.IsError {
+			t.Fatalf("get_card %q: unexpected error result", name)
+		}
+		var payload struct {
+			UniqueID      string `json:"unique_id"`
+			OtherVersions []struct {
+				UniqueID string `json:"unique_id"`
+			} `json:"other_versions"`
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		for _, o := range payload.OtherVersions {
+			others = append(others, o.UniqueID)
+		}
+		return payload.UniqueID, others
+	}
+
+	id, others := decode(shared)
+	if len(others) != 2 {
+		t.Errorf("get_card %q listed %d other versions, want 2", shared, len(others))
+	}
+	for _, o := range others {
+		if o == id {
+			t.Errorf("get_card %q listed the returned card %s as another version", shared, id)
+		}
+	}
+
+	if _, others := decode(unique); others != nil {
+		t.Errorf("get_card %q listed other versions %v for a unique name", unique, others)
+	}
+}
+
+func TestNewServer_EveryToolIsReadOnly(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	tools := s.MCPServer().ListTools()
+	if len(tools) == 0 {
+		t.Fatal("no tools registered")
+	}
+	for name, tool := range tools {
+		a := tool.Tool.Annotations
+		if a.ReadOnlyHint == nil || !*a.ReadOnlyHint {
+			t.Errorf("%s: readOnlyHint is not true", name)
+		}
+		if a.DestructiveHint == nil || *a.DestructiveHint {
+			t.Errorf("%s: destructiveHint is not false", name)
+		}
+	}
+}
