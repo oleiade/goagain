@@ -209,7 +209,7 @@ func newTracerProvider(ctx context.Context, config OTelConfig, res *resource.Res
 
 	tracerProvider := trace.NewTracerProvider(
 		trace.WithResource(res),
-		trace.WithBatcher(sanitizingExporter{SpanExporter: exporter},
+		trace.WithBatcher(exporter,
 			trace.WithBatchTimeout(config.TraceBatchTimeout)),
 	)
 	return tracerProvider, nil

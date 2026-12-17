@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
@@ -248,6 +249,15 @@ func sanitizeLogField(s string, max int) string {
 	// a multi-byte rune and manufacture invalid UTF-8 from valid input. Either
 	// one poisons the OTLP log batch it lands in, so validate last.
 	return toValidUTF8(string(b))
+}
+
+// toValidUTF8 replaces runs of invalid UTF-8 bytes with U+FFFD, so a poisoned
+// value stays greppable instead of vanishing.
+func toValidUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
 }
 
 // defaultGetClientIP extracts client IP from the request.
