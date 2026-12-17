@@ -99,7 +99,7 @@ func (s *Server) registerSearchRules(mcpServer *server.MCPServer) {
 func (s *Server) registerGetRule(mcpServer *server.MCPServer) {
 	tool := mcp.NewTool("get_rule",
 		mcp.WithDescription("Get a specific rule from the Comprehensive Rules by its number, including all of its sub-rules (e.g. 1.2 also returns 1.2.1, 1.2.2, ...). A rule too long to return whole, like a chapter or the glossary, returns an outline of its direct sub-rules by heading instead; call get_rule again on one of them."),
-		mcp.WithString("id", mcp.Required(), mcp.Description("The rule number to look up, e.g. \"1.2\" or \"8.3.5\"")),
+		mcp.WithString("id", mcp.Required(), mcp.Description("The rule number to look up, e.g. \"1.2\" or \"8.3.5\", or a glossary entry like \"Glossary.Go again\". Case-insensitive.")),
 	)
 
 	handler := func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -108,6 +108,16 @@ func (s *Server) registerGetRule(mcpServer *server.MCPServer) {
 			return mcp.NewToolResultError("id is required"), nil
 		}
 		id = strings.TrimSuffix(id, ".")
+
+		// Match the id case-insensitively, since models often write
+		// "glossary" or "Glossary.go again". No two ids differ only in case,
+		// which TestGetRule_IDIsCaseInsensitive checks.
+		for _, rule := range s.store.Rules {
+			if strings.EqualFold(rule.ID, id) {
+				id = rule.ID
+				break
+			}
+		}
 
 		// A rule's descendants are ids extended with ".N" segments, plus lettered
 		// sub-rules like "1.0.2a" directly under "1.0.2".
