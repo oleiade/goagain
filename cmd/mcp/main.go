@@ -102,8 +102,6 @@ func runStdio(mcpServer *fabmcp.Server, logger *slog.Logger) error {
 }
 
 func runHTTP(ctx context.Context, mcpServer *fabmcp.Server, port int, logger *slog.Logger, metrics *observability.Metrics) error {
-	httpServer := mcp.NewStreamableHTTPServer(mcpServer.MCPServer())
-
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
@@ -114,7 +112,7 @@ func runHTTP(ctx context.Context, mcpServer *fabmcp.Server, port int, logger *sl
 	})
 
 	// MCP endpoint (handles /mcp by default)
-	mux.Handle("/", httpServer)
+	mux.Handle("/", newMCPHandler(mcpServer))
 
 	// Share the same trusted-proxy and rate-limit semantics as the REST API.
 	// Without these, MCP HTTP mode would be the softest target on the deployment
@@ -139,6 +137,21 @@ func runHTTP(ctx context.Context, mcpServer *fabmcp.Server, port int, logger *sl
 
 	srv := server.New("mcp-http", port, logger, handler)
 	return srv.Run(ctx)
+}
+
+// newMCPHandler serves MCP over Streamable HTTP without sessions. No tool
+// keeps state between calls, so each request stands alone and any instance
+// can answer it. In the default stateful mode every legacy initialize added a
+// session that was never pruned: 40,000 of them grew memory by 400 MB.
+// Clients on protocol 2026-07-28 or later never open sessions anyway.
+//
+// GET, which opens a stream for server-initiated notifications, answers 405:
+// this server sends none, and an idle stream would only hold a connection.
+func newMCPHandler(mcpServer *fabmcp.Server) http.Handler {
+	return mcp.NewStreamableHTTPServer(mcpServer.MCPServer(),
+		mcp.WithStateLess(true),
+		mcp.WithDisableStreaming(true),
+	)
 }
 
 // loadTrustedProxies mirrors api.LoadConfig's TRUSTED_PROXIES parse so MCP

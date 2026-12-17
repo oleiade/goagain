@@ -28,6 +28,19 @@ type Server struct {
 	metrics   *observability.Metrics
 }
 
+// instructions tells clients what the server is for and which tool answers
+// which question. Clients show it to the model alongside the tool list.
+const instructions = `Flesh and Blood TCG card data and the official Comprehensive Rules. Use these tools instead of memory for card stats, card text, legality and rules.
+- Cards: search_cards, search_card_text and get_card. A card name is often shared by red, yellow and blue pitch versions; get_card lists them under other_versions.
+- Formats: get_format_legality for one card, get_banned_list for a whole format.
+- Rules: search_rules, then get_rule for a rule number. get_keyword explains a keyword.
+- Sets: list_sets, search_sets and get_set.
+- Odds: draw_probability computes exact draw probabilities.`
+
+// cacheTTL is how long clients may reuse tools/list and server/discover
+// results before asking again.
+const cacheTTL = time.Hour
+
 // NewServer creates a new MCP server with all tools registered.
 func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Metrics) *Server {
 	s := &Server{
@@ -37,7 +50,12 @@ func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Me
 	}
 
 	opts := []server.ServerOption{
-		server.WithToolCapabilities(true),
+		// The tool list is fixed at build time and never changes at runtime.
+		server.WithToolCapabilities(false),
+		server.WithInstructions(instructions),
+		// Card and rules data are embedded and change only with a release, and
+		// no result depends on who asks, so shared caches may hold them.
+		server.WithCacheHints(cacheTTL.Milliseconds(), mcp.CacheScopePublic),
 	}
 	if metrics != nil {
 		hooks := &server.Hooks{}
