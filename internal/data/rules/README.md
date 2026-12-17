@@ -11,10 +11,10 @@ Rules, published by Legend Story Studios Limited, embedded verbatim for the
   alongside the PDF at https://rules.fabtcg.com/pdf/en-fab-cr.pdf. The text
   export was used as-is because it already has no page numbers, running
   headers, or footers to strip; a PDF re-extraction was not needed.
-- Document version: 2.14.0
-- Document date: 2026-06-10 (both printed on the PDF cover page; the text
+- Document version: 2.15.1
+- Document date: 2026-11-05 (both printed on the PDF cover page; the text
   export carries neither, so the PDF is downloaded solely to read them)
-- Retrieval date: 2026-07-27
+- Retrieval date: 2026-12-17
 
 ## Conversion
 
@@ -46,23 +46,24 @@ Chapter.Section.Rule"):
   Continuation lines (including `Example:` lines) belong to the preceding
   rule entry and do not start with this pattern.
 
-1182 lines in the file match the rule-entry pattern above.
+1203 lines in the file match the rule-entry pattern above.
 
-### Known irregularity: Glossary and Acknowledgments placement
+### Unnumbered preface and glossary
 
-The Glossary and Acknowledgments sections are present but appear inline
-between chapters 1/2 and 3, not at the end of the document as the PDF's
-table of contents implies (Glossary p.103, Acknowledgments p.119, both after
-chapter 9). Concretely: chapter 1 is immediately followed by a `1 Glossary`
-heading, then chapter 2, then a `2 Acknowledgments` heading, then chapters
-3-9 in order. This is how Legend Story Studios' own text export orders them;
-it was left as-is to keep the file unmodified.
+Two parts of the export carry no rule numbers.
+The `Preface` heading and its text come before chapter 1.
+The parser drops them.
+A bare `Glossary` heading follows chapter 9 and runs to the end of the file.
+There is no Acknowledgments section in the text export.
 
-The Glossary entries also do not follow the Chapter.Section.Rule pattern:
-they are numbered `1.-1.N` (e.g. `1.-1.1 (1H)`), a literal `-1` used as a
-section placeholder, distinct from the numeric `chapter.section` used
-everywhere else. They will not match the rule-entry regex above and need
-separate handling if the Glossary is ever indexed.
+Each glossary entry is a term line (e.g. `Go again`, `(1H)`) followed by one or more definition lines.
+A definition is either a sentence, usually ending in a rule reference like `[8.3.5]`, or a qualified sense such as `ability: ...`.
+Only punctuation tells a term from a definition, so `internal/data/rules.go` uses that as a heuristic.
+It indexes each entry as `Glossary.<term>` (e.g. `Glossary.Go again`).
+`TestLoadRules_RealFile` fails if a new export yields a term with no definition.
+
+Up to version 2.14.0, the export placed the glossary inline after chapter 1 and numbered its entries `1.-1.N`.
+It also had a `2 Acknowledgments` heading after chapter 2.
 
 ## Licensing basis
 
