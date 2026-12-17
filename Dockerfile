@@ -33,7 +33,7 @@ LABEL io.goagain.env.PORT="API server port (default: 8080)" \
       io.goagain.env.LOG_FORMAT="Log format: json or text (default: json)"
 
 # OpenTelemetry configuration
-LABEL io.goagain.otel.OTEL_EXPORTER_OTLP_ENDPOINT="OTLP endpoint (e.g., localhost:4318). If unset, telemetry goes to stdout" \
+LABEL io.goagain.otel.OTEL_EXPORTER_OTLP_ENDPOINT="OTLP endpoint, host:port or base URL (e.g., localhost:4318 or https://otlp.example.com/otlp). If unset, telemetry goes to stdout" \
       io.goagain.otel.OTEL_SERVICE_NAME="Service name for traces/metrics/logs (default: goagain-api)" \
       io.goagain.otel.OTEL_SERVICE_VERSION="Service version (default: set from git tag at build time)" \
       io.goagain.otel.OTEL_ENVIRONMENT="Deployment environment (default: development)"
@@ -68,7 +68,7 @@ LABEL io.goagain.env.MCP_MODE="Transport mode: stdio or http (default: stdio)" \
       io.goagain.env.LOG_FORMAT="Log format: json or text (default: json)"
 
 # OpenTelemetry configuration
-LABEL io.goagain.otel.OTEL_EXPORTER_OTLP_ENDPOINT="OTLP endpoint (e.g., localhost:4318). If unset, telemetry goes to stdout" \
+LABEL io.goagain.otel.OTEL_EXPORTER_OTLP_ENDPOINT="OTLP endpoint, host:port or base URL (e.g., localhost:4318 or https://otlp.example.com/otlp). If unset, telemetry goes to stdout" \
       io.goagain.otel.OTEL_SERVICE_NAME="Service name for traces/metrics/logs (default: goagain-mcp)" \
       io.goagain.otel.OTEL_SERVICE_VERSION="Service version (default: set from git tag at build time)" \
       io.goagain.otel.OTEL_ENVIRONMENT="Deployment environment (default: development)"
