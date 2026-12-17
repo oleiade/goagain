@@ -76,5 +76,5 @@ func (s *Server) registerDrawProbability(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("draw_probability", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }

@@ -87,7 +87,7 @@ func (s *Server) registerSearchRules(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_rules", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetRule(mcpServer *server.MCPServer) {
@@ -134,5 +134,5 @@ func (s *Server) registerGetRule(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_rule", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }

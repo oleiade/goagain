@@ -80,6 +80,25 @@ func (s *Server) MCPServer() *server.MCPServer {
 	return s.mcpServer
 }
 
+// readOnly annotates a tool that only reads embedded data. Without
+// annotations, clients must assume a tool may write or destroy something.
+var readOnly = []mcp.ToolOption{
+	mcp.WithReadOnlyHintAnnotation(true),
+	mcp.WithDestructiveHintAnnotation(false),
+	mcp.WithIdempotentHintAnnotation(true),
+	mcp.WithOpenWorldHintAnnotation(false),
+}
+
+// addReadOnlyTool registers an instrumented tool. Every tool of this server
+// reads the embedded card and rules data and changes nothing, so every tool
+// is annotated read-only.
+func (s *Server) addReadOnlyTool(mcpServer *server.MCPServer, tool mcp.Tool, handler server.ToolHandlerFunc) {
+	for _, opt := range readOnly {
+		opt(&tool)
+	}
+	mcpServer.AddTool(tool, s.instrumentTool(tool.Name, handler))
+}
+
 // tracer is the OTel tracer for MCP tool invocations.
 var tracer = otel.Tracer("github.com/oleiade/goagain/mcp")
 
@@ -220,7 +239,7 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_cards", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetCard(mcpServer *server.MCPServer) {
@@ -254,7 +273,7 @@ func (s *Server) registerGetCard(mcpServer *server.MCPServer) {
 		return mcp.NewToolResultText(formatJSON(result)), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_card", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerListSets(mcpServer *server.MCPServer) {
@@ -278,7 +297,7 @@ func (s *Server) registerListSets(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("list_sets", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerSearchSets(mcpServer *server.MCPServer) {
@@ -315,7 +334,7 @@ func (s *Server) registerSearchSets(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_sets", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetSet(mcpServer *server.MCPServer) {
@@ -356,7 +375,7 @@ func (s *Server) registerGetSet(mcpServer *server.MCPServer) {
 		return mcp.NewToolResultText(formatJSON(result)), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_set", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerSearchCardText(mcpServer *server.MCPServer) {
@@ -392,7 +411,7 @@ func (s *Server) registerSearchCardText(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("search_card_text", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetFormatLegality(mcpServer *server.MCPServer) {
@@ -440,7 +459,7 @@ func (s *Server) registerGetFormatLegality(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_format_legality", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerListKeywords(mcpServer *server.MCPServer) {
@@ -464,7 +483,7 @@ func (s *Server) registerListKeywords(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("list_keywords", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 func (s *Server) registerGetKeyword(mcpServer *server.MCPServer) {
@@ -490,7 +509,7 @@ func (s *Server) registerGetKeyword(mcpServer *server.MCPServer) {
 		})), nil
 	}
 
-	mcpServer.AddTool(tool, s.instrumentTool("get_keyword", handler))
+	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
 // Helper functions

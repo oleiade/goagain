@@ -574,3 +574,21 @@ func TestGetCard_ListsOtherVersionsOfTheSameName(t *testing.T) {
 		t.Errorf("get_card %q listed other versions %v for a unique name", unique, others)
 	}
 }
+
+func TestNewServer_EveryToolIsReadOnly(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	tools := s.MCPServer().ListTools()
+	if len(tools) == 0 {
+		t.Fatal("no tools registered")
+	}
+	for name, tool := range tools {
+		a := tool.Tool.Annotations
+		if a.ReadOnlyHint == nil || !*a.ReadOnlyHint {
+			t.Errorf("%s: readOnlyHint is not true", name)
+		}
+		if a.DestructiveHint == nil || *a.DestructiveHint {
+			t.Errorf("%s: destructiveHint is not false", name)
+		}
+	}
+}
