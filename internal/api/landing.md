@@ -13,7 +13,7 @@ Free API for Flesh and Blood TCG card data. No API key required. REST endpoints 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/` | Landing page (HTML) or API info (JSON with `Accept: application/json`) |
-| GET | `/health` | Health check with stats |
+| GET | `/health` | Health check with stats and data version |
 | GET | `/docs` | Interactive API documentation |
 | GET | `/openapi.yaml` | OpenAPI 3.0 specification |
 | GET | `/v1/cards` | List/search cards (params: name, type, class, set, pitch, keyword, q, legal_in, limit, offset) |
@@ -24,6 +24,8 @@ Free API for Flesh and Blood TCG card data. No API key required. REST endpoints 
 | GET | `/v1/keywords` | List all keywords |
 | GET | `/v1/keywords/{name}` | Get keyword description |
 | GET | `/v1/abilities` | List all abilities |
+
+To detect new card data, compare `data.version` from `/health`, or send the `ETag` of any `/v1/*` response back in `If-None-Match` and expect a 304 while nothing has changed.
 
 ## MCP Tools
 

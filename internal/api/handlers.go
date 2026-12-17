@@ -10,6 +10,7 @@ import (
 
 	"github.com/oleiade/goagain/internal/data"
 	"github.com/oleiade/goagain/internal/domain"
+	"github.com/oleiade/goagain/internal/observability"
 )
 
 // Handler holds the dependencies for HTTP handlers.
@@ -47,6 +48,7 @@ type PaginatedResponse struct {
 type HealthResponse struct {
 	Status string         `json:"status"`
 	Stats  map[string]int `json:"stats"`
+	Data   data.Version   `json:"data"`
 }
 
 // Helper functions
@@ -106,8 +108,9 @@ func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 		dataStats, _ := h.store.Stats()
 		info := map[string]any{
 			"name":        "goagain - Flesh and Blood Cards API",
-			"version":     "1.0.0",
+			"version":     observability.Version,
 			"api_version": "v1",
+			"data":        h.store.Version,
 			"endpoints": map[string]string{
 				"GET /":                       "Landing page (HTML) or API info (JSON with Accept: application/json)",
 				"GET /health":                 "Health check with stats",
@@ -143,6 +146,7 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, HealthResponse{
 		Status: "ok",
 		Stats:  dataStats,
+		Data:   h.store.Version,
 	})
 }
 
@@ -405,7 +409,7 @@ func (h *Handler) MCPServerCard(w http.ResponseWriter, r *http.Request) {
 	card := map[string]any{
 		"serverInfo": map[string]string{
 			"name":        "goagain-mcp",
-			"version":     "1.0.0",
+			"version":     observability.Version,
 			"description": "Flesh and Blood card game data MCP server",
 		},
 		"transport": map[string]string{

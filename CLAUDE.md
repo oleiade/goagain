@@ -35,13 +35,15 @@ govulncheck ./...
 # `develop` is the base, and every other branch (any branch but main/develop) is
 # a set branch. Files are unioned by `unique_id` with set-branch-wins precedence,
 # then written to internal/data/english/. Requires jq.
+# Also stamps the content version in internal/data/version.json when data changed.
 
 # 7. Sync the Comprehensive Rules
 
 ./scripts/sync-rules.sh
 # Downloads the official LSS Comprehensive Rules text export to
 # internal/data/rules/comprehensive-rules.txt and prints the PDF cover page so the
-# version and date in internal/data/rules/README.md can be updated to match.
+# version and date in internal/data/rules/README.md, and rules_version in
+# internal/data/version.json, can be updated to match.
 # Requires curl and pdftotext (poppler). See the `sync-data` skill for the gotchas.
 
 

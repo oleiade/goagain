@@ -52,7 +52,7 @@ func NewServer(store *data.Store, logger *slog.Logger, metrics *observability.Me
 
 	mcpServer := server.NewMCPServer(
 		"fab-cards",
-		"1.0.0",
+		observability.Version,
 		opts...,
 	)
 

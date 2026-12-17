@@ -93,6 +93,22 @@ for f in $FILES; do
     echo "  merged $f -> $(jq length "$TARGET_DIR/$f") entries"
 done
 
+# Stamp the content version the API reports. Only touched when the merged data
+# changed, so a no-op sync leaves the tree clean. rules_version is preserved.
+# internal/data/version_test.go recomputes this hash: keep the two in step.
+VERSION_FILE="$PROJECT_ROOT/internal/data/version.json"
+DATA_VERSION="$(cd "$TARGET_DIR" && export LC_ALL=C && cat ./*.json | shasum -a 256 | cut -c1-12)"
+
+echo ""
+if [ "$(jq -r .version "$VERSION_FILE")" = "$DATA_VERSION" ]; then
+    echo "Data version unchanged: $DATA_VERSION"
+else
+    jq --arg v "$DATA_VERSION" --arg d "$(date -u +%F)" \
+        '.version = $v | .updated_at = $d' "$VERSION_FILE" > "$WORK/version.json"
+    cp "$WORK/version.json" "$VERSION_FILE"
+    echo "Data version is now $DATA_VERSION"
+fi
+
 echo ""
 echo "Data sync complete!"
 echo "$(printf '%s\n' "$FILES" | wc -l | tr -d ' ') JSON files synced."

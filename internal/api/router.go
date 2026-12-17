@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/oleiade/goagain/internal/data"
 	"github.com/oleiade/goagain/internal/middleware"
@@ -118,15 +119,26 @@ func NewRouter(ctx context.Context, store *data.Store, logger *slog.Logger, metr
 	mux.HandleFunc("GET /docs", serveDocs)
 	mux.HandleFunc("GET /static/tailwind.min.css", serveTailwindCSS)
 
-	// API v1 endpoints
-	mux.HandleFunc("GET /v1/cards", h.ListCards)
-	mux.HandleFunc("GET /v1/cards/{id}", h.GetCard)
-	mux.HandleFunc("GET /v1/cards/{id}/legality", h.GetCardLegality)
-	mux.HandleFunc("GET /v1/sets", h.ListSets)
-	mux.HandleFunc("GET /v1/sets/{id}", h.GetSet)
-	mux.HandleFunc("GET /v1/keywords", h.ListKeywords)
-	mux.HandleFunc("GET /v1/keywords/{name}", h.GetKeyword)
-	mux.HandleFunc("GET /v1/abilities", h.ListAbilities)
+	// API v1 endpoints. Their responses depend only on the URL, the build and the
+	// embedded data, so a single ETag covers them all.
+	build := observability.Version
+	if build == "dev" {
+		// Every local build is "dev". Salt the tag so a browser does not get a
+		// 304 for a response that a code change has since altered.
+		build += strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	etag := middleware.ETag(build + "-" + store.Version.Version)
+	v1 := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, etag(handler))
+	}
+	v1("GET /v1/cards", h.ListCards)
+	v1("GET /v1/cards/{id}", h.GetCard)
+	v1("GET /v1/cards/{id}/legality", h.GetCardLegality)
+	v1("GET /v1/sets", h.ListSets)
+	v1("GET /v1/sets/{id}", h.GetSet)
+	v1("GET /v1/keywords", h.ListKeywords)
+	v1("GET /v1/keywords/{name}", h.GetKeyword)
+	v1("GET /v1/abilities", h.ListAbilities)
 
 	// Build middleware chain (applied in reverse order).
 	// Single source of truth for client-IP extraction: observability.GetClientIPFunc.
@@ -221,7 +233,8 @@ func corsMiddleware(next http.Handler, config Config) http.Handler {
 		}
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, If-None-Match")
+		w.Header().Set("Access-Control-Expose-Headers", "ETag")
 
 		if r.Method == http.MethodOptions {
 			// Cache preflight for 10 minutes so each real request does not

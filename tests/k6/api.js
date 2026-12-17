@@ -58,6 +58,8 @@ function testHealth() {
       "stats cards > 0": () => body.stats.cards > 0,
       "stats sets > 0": () => body.stats.sets > 0,
       "stats keywords > 0": () => body.stats.keywords > 0,
+      "health has data version": () =>
+        hasFields(body.data, ["version", "updated_at", "rules_version"]),
     });
     errorRate.add(!ok);
   });
@@ -75,6 +77,8 @@ function testIndex() {
       "index has endpoints map": () =>
         typeof body.endpoints === "object" && body.endpoints !== null,
       "index has stats": () => hasFields(body, ["stats"]),
+      "index has data version": () =>
+        hasFields(body.data, ["version", "updated_at", "rules_version"]),
       "index has Link header with api-catalog": (r) => {
         const links = r.headers["Link"];
         if (!links) return false;
@@ -423,6 +427,17 @@ function testGetSet() {
       "set cards is non-empty": () => body.cards.length > 0,
     });
     errorRate.add(!ok);
+
+    // Revalidation
+    const cached = http.get(`${BASE_URL}/v1/sets/WTR`, {
+      headers: { "If-None-Match": res.headers["Etag"] },
+    });
+    errorRate.add(
+      !check(cached, {
+        "GET /v1/sets/WTR with a current ETag returns 304": (r) =>
+          r.status === 304,
+      }),
+    );
 
     // Set not found
     const notFound = http.get(`${BASE_URL}/v1/sets/ZZZZZ`, {
