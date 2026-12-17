@@ -213,3 +213,33 @@ func TestGetRule_OversizedSectionOutlinesItsRulesByHeading(t *testing.T) {
 		t.Errorf("expected every glossary term in the outline, got %d entries", payload.Count)
 	}
 }
+
+func TestGetRule_IDIsCaseInsensitive(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	// Case-insensitive lookup is only unambiguous while no two ids differ
+	// by case alone.
+	byLower := make(map[string]string)
+	for _, rule := range s.store.Rules {
+		if other, ok := byLower[strings.ToLower(rule.ID)]; ok {
+			t.Fatalf("rule ids %q and %q differ only in case", other, rule.ID)
+		}
+		byLower[strings.ToLower(rule.ID)] = rule.ID
+	}
+
+	for typed, want := range map[string]string{
+		"glossary":          "Glossary",
+		"glossary.go again": "Glossary.Go again",
+		"GLOSSARY.GO AGAIN": "Glossary.Go again",
+		"1.0.2A":            "1.0.2a",
+	} {
+		result := callTool(t, s, "get_rule", map[string]any{"id": typed})
+		if result.IsError {
+			t.Errorf("get_rule %q returned an error: %v", typed, result.Content)
+			continue
+		}
+		if got := decodeRuleResult(t, result).Results[0].ID; got != want {
+			t.Errorf("get_rule %q returned %q first, want %q", typed, got, want)
+		}
+	}
+}
