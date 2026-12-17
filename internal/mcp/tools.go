@@ -225,7 +225,7 @@ func (s *Server) registerSearchCards(mcpServer *server.MCPServer) {
 
 func (s *Server) registerGetCard(mcpServer *server.MCPServer) {
 	tool := mcp.NewTool("get_card",
-		mcp.WithDescription("Get full details of a specific Flesh and Blood card by unique ID or name"),
+		mcp.WithDescription("Get full details of a specific Flesh and Blood card by unique ID or name. Cards that share a name, usually the red, yellow and blue pitches, are listed under other_versions; fetch one by its unique_id for its full details."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The unique_id or exact name of the card")),
 	)
 
@@ -240,7 +240,18 @@ func (s *Server) registerGetCard(mcpServer *server.MCPServer) {
 			return mcp.NewToolResultError(fmt.Sprintf("card not found: %s", id)), nil
 		}
 
-		return mcp.NewToolResultText(formatJSON(formatCardFull(card))), nil
+		result := formatCardFull(card)
+		if sameName := s.store.GetCardsByName(card.Name); len(sameName) > 1 {
+			others := make([]map[string]any, 0, len(sameName)-1)
+			for _, other := range sameName {
+				if other != card {
+					others = append(others, formatCardSummary(other))
+				}
+			}
+			result["other_versions"] = others
+		}
+
+		return mcp.NewToolResultText(formatJSON(result)), nil
 	}
 
 	mcpServer.AddTool(tool, s.instrumentTool("get_card", handler))

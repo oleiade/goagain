@@ -523,3 +523,54 @@ func TestSearchTools_NonPositiveLimitIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestGetCard_ListsOtherVersionsOfTheSameName(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	var shared, unique string
+	for _, cards := range s.store.CardsByName {
+		switch {
+		case len(cards) == 3 && shared == "":
+			shared = cards[0].Name
+		case len(cards) == 1 && unique == "":
+			unique = cards[0].Name
+		}
+	}
+	if shared == "" || unique == "" {
+		t.Fatal("expected the data set to hold a three-pitch name and a unique name")
+	}
+
+	decode := func(name string) (id string, others []string) {
+		result := callTool(t, s, "get_card", map[string]any{"id": name})
+		if result.IsError {
+			t.Fatalf("get_card %q: unexpected error result", name)
+		}
+		var payload struct {
+			UniqueID      string `json:"unique_id"`
+			OtherVersions []struct {
+				UniqueID string `json:"unique_id"`
+			} `json:"other_versions"`
+		}
+		if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		for _, o := range payload.OtherVersions {
+			others = append(others, o.UniqueID)
+		}
+		return payload.UniqueID, others
+	}
+
+	id, others := decode(shared)
+	if len(others) != 2 {
+		t.Errorf("get_card %q listed %d other versions, want 2", shared, len(others))
+	}
+	for _, o := range others {
+		if o == id {
+			t.Errorf("get_card %q listed the returned card %s as another version", shared, id)
+		}
+	}
+
+	if _, others := decode(unique); others != nil {
+		t.Errorf("get_card %q listed other versions %v for a unique name", unique, others)
+	}
+}
