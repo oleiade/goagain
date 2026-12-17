@@ -202,3 +202,34 @@ func TestLandingPage_WebMCP(t *testing.T) {
 		t.Error("tool fetches should target the configured base URL, not the hardcoded production host")
 	}
 }
+
+// TestListCards_ClassAndTalentFilters checks the class and talent query
+// parameters reach the store: a talent filter narrows the results, and a class
+// that the old hard-coded class list lacked (Pirate) matches cards.
+func TestListCards_ClassAndTalentFilters(t *testing.T) {
+	h := newTestHandler(t)
+
+	total := func(query string) int {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ListCards(w, httptest.NewRequest(http.MethodGet, "/v1/cards?limit=1"+query, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body = %s", query, w.Code, w.Body.String())
+		}
+		var resp struct {
+			Total int `json:"total"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s: unparseable body: %v", query, err)
+		}
+		return resp.Total
+	}
+
+	all := total("")
+	if n := total("&talent=draconic"); n == 0 || n >= all {
+		t.Errorf("talent=draconic matched %d of %d cards, want some but not all", n, all)
+	}
+	if n := total("&class=Pirate"); n == 0 {
+		t.Error("class=Pirate matched no cards")
+	}
+}

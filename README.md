@@ -89,7 +89,8 @@ The tag also changes with each goagain release.
 |-----------|-------------|
 | `name` | Filter by card name (partial match) |
 | `type` | Filter by card type (e.g., `Action`, `Attack`, `Equipment`) |
-| `class` | Filter by class (e.g., `Warrior`, `Ninja`, `Wizard`) |
+| `class` | Filter by class (e.g., `Warrior`, `Ninja`, `Wizard`); matches hybrid cards of either class |
+| `talent` | Filter by talent (e.g., `Draconic`, `Ice`, `Light`) |
 | `set` | Filter by set code (e.g., `WTR`, `ARC`, `MON`) |
 | `pitch` | Filter by pitch value (`1`, `2`, or `3`) |
 | `keyword` | Filter by keyword (e.g., `Go again`, `Dominate`) |
@@ -125,7 +126,7 @@ The MCP server allows AI assistants to query Flesh and Blood card data. It suppo
 
 | Tool | Description |
 |------|-------------|
-| `search_cards` | Search cards by name, type, class, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination |
+| `search_cards` | Search cards by name, type, class, talent, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination |
 | `get_card` | Get full details of a card by ID or name, listing the other versions that share its name |
 | `list_sets` | List all card sets |
 | `search_sets` | Search sets by name or code |

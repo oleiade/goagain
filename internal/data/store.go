@@ -125,15 +125,14 @@ func (s *Store) loadCards() error {
 			}
 		}
 
-		// Class and type are indexed lowercase so lookups ignore case.
-		if cardClass := card.GetClass(); cardClass != "" {
-			key := strings.ToLower(cardClass)
-			s.CardsByClass[key] = append(s.CardsByClass[key], card)
-		}
-
-		for _, cardType := range card.Types {
-			key := strings.ToLower(cardType)
+		// Types and classes are indexed lowercase so lookups ignore case. A
+		// hybrid card is indexed under each of its classes.
+		for _, t := range card.Types {
+			key := strings.ToLower(t)
 			s.CardsByType[key] = append(s.CardsByType[key], card)
+			if domain.IsClass(t) {
+				s.CardsByClass[key] = append(s.CardsByClass[key], card)
+			}
 		}
 
 		for _, keyword := range card.CardKeywords {
@@ -263,6 +262,7 @@ type CardFilter struct {
 	Name      string
 	Type      string
 	Class     string
+	Talent    string
 	SetID     string
 	Pitch     string
 	Cost      string
@@ -332,7 +332,11 @@ func (s *Store) matchesFilter(card *domain.Card, filter CardFilter) bool {
 		return false
 	}
 
-	if filter.Class != "" && !strings.EqualFold(card.GetClass(), filter.Class) {
+	if filter.Class != "" && !card.HasClass(filter.Class) {
+		return false
+	}
+
+	if filter.Talent != "" && !card.HasTalent(filter.Talent) {
 		return false
 	}
 

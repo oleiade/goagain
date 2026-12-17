@@ -84,11 +84,18 @@ paths:
           example: "Attack"
         - name: class
           in: query
-          description: Filter by class (Warrior, Ninja, Wizard, etc.)
+          description: Filter by class (Comprehensive Rules 2.11.6a). Matches hybrid cards of either class. Case-insensitive.
           schema:
             type: string
-            enum: [Generic, Warrior, Brute, Guardian, Ninja, Mechanologist, Ranger, Runeblade, Wizard, Illusionist, Elemental, Light, Shadow, Ice, Lightning, Earth, Mystic, Assassin, Shapeshifter, Bard, Adjudicator, Necromancer, Draconic, Royal]
+            enum: [Generic, Adjudicator, Assassin, Bard, Brute, Guardian, Illusionist, Mechanologist, Merchant, Necromancer, Ninja, Pirate, Ranger, Runeblade, Shapeshifter, Thief, Warrior, Wizard]
           example: "Warrior"
+        - name: talent
+          in: query
+          description: Filter by talent (Comprehensive Rules 2.11.6b). Case-insensitive.
+          schema:
+            type: string
+            enum: [Chaos, Draconic, Earth, Elemental, Ice, Light, Lightning, Mystic, Revered, Reviled, Royal, Shadow]
+          example: "Draconic"
         - name: set
           in: query
           description: Filter by set code

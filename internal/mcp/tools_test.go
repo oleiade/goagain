@@ -592,3 +592,22 @@ func TestNewServer_EveryToolIsReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchCards_TalentFilterReachesTheStore(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	result := callTool(t, s, "search_cards", map[string]any{"talent": "Draconic"})
+	if result.IsError {
+		t.Fatal("unexpected error result")
+	}
+	var payload struct {
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(result.Content[0].(mcpgo.TextContent).Text), &payload); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	_, want := s.store.SearchCards(data.CardFilter{Talent: "Draconic"})
+	if want == 0 || payload.Total != want {
+		t.Errorf("search_cards talent=Draconic total = %d, want %d", payload.Total, want)
+	}
+}
