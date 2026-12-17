@@ -29,6 +29,7 @@ type Store struct {
 	Abilities []*domain.Ability
 	Types     []*domain.Type
 	Rules     []Rule
+	Version   Version
 
 	// Indexes
 	CardsByID      map[string]*domain.Card
@@ -57,6 +58,10 @@ func NewStore(metrics *observability.Metrics) (*Store, error) {
 		CardsByClass:   make(map[string][]*domain.Card),
 		CardsByType:    make(map[string][]*domain.Card),
 		CardsByKeyword: make(map[string][]*domain.Card),
+	}
+
+	if err := s.loadVersion(); err != nil {
+		return nil, fmt.Errorf("loading version: %w", err)
 	}
 
 	if err := s.loadTypes(); err != nil {

@@ -19,7 +19,9 @@ either one alone; they share nothing.
 
 1. `./scripts/sync-data.sh` (needs `jq`). Fetches every branch of the
    `data/upstream` submodule and merges them by `unique_id`: `develop` is the
-   base, set branches override it.
+   base, set branches override it. It also stamps `version` (content hash) and
+   `updated_at` in `internal/data/version.json` when the data changed. The API
+   reports both, so never edit them by hand.
 2. `go test -race ./...`
 
 A new set arrives as its own upstream branch and is picked up automatically.
@@ -30,7 +32,9 @@ No script edit is needed for new sets.
 1. `./scripts/sync-rules.sh` (needs `curl` and `pdftotext` from poppler). It
    downloads the official text export and prints the PDF cover page.
 2. If the version or date on that cover page changed, update
-   `internal/data/rules/README.md` to match. The script will not do it for you.
+   `internal/data/rules/README.md` and `rules_version` in
+   `internal/data/version.json` to match. The script will not do it for you, but
+   a test fails if the two disagree.
 3. `go test -race ./...`
 
 ## Gotchas
@@ -46,7 +50,7 @@ No script edit is needed for new sets.
   parse, never lower the threshold to get past it.
 - **Commit with `jj`, not `git`.** `sync-data.sh` runs `git` only inside the
   submodule (`fetch` plus `archive`) and never checks anything out, so the only
-  working-copy changes are under `internal/data/english/`. Keep a data refresh
+  working-copy changes are `internal/data/english/` and `internal/data/version.json`. Keep a data refresh
   in its own change, separate from code.
 - **A refresh must reach `main` before tagging.** `release.yml` does not run
   either script; it builds whatever is embedded at that commit. See the

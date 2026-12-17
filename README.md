@@ -51,7 +51,7 @@ docker run -p 8081:8081 -e MCP_MODE=http ghcr.io/oleiade/goagain-mcp
 | Endpoint | Description |
 |----------|-------------|
 | `GET /` | Landing page (HTML) or API info (JSON with `Accept: application/json`) |
-| `GET /health` | Health check with data statistics |
+| `GET /health` | Health check with data statistics and version |
 | `GET /docs` | Interactive Swagger UI documentation |
 | `GET /openapi.yaml` | OpenAPI 3.0 specification |
 | `GET /cards` | List/search cards |
@@ -62,6 +62,26 @@ docker run -p 8081:8081 -e MCP_MODE=http ghcr.io/oleiade/goagain-mcp
 | `GET /keywords` | List all keywords |
 | `GET /keywords/{name}` | Get keyword description |
 | `GET /abilities` | List all abilities |
+
+### Detecting Data Updates
+
+`GET /health`, and `GET /` with `Accept: application/json`, report which content is being served:
+
+```json
+"data": {
+  "version": "b527f894a8bf",
+  "updated_at": "2026-12-17",
+  "rules_version": "2.15.1"
+}
+```
+
+`version` is a hash of the card data.
+It changes when sets are added, and also on errata and legality updates.
+Compare it for equality only, and use `updated_at` to tell which of two is newer.
+
+Every successful `/v1/*` response also carries an `ETag`.
+Send it back in `If-None-Match` to get an empty `304 Not Modified` while nothing has changed.
+The tag also changes with each goagain release.
 
 ### Card Search Parameters
 

@@ -139,10 +139,15 @@ paths:
       responses:
         '200':
           description: Paginated list of cards
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedCards'
+        '304':
+          $ref: '#/components/responses/NotModified'
 
   /v1/cards/{id}:
     get:
@@ -161,10 +166,15 @@ paths:
       responses:
         '200':
           description: Card details
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Card'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '404':
           description: Card not found
           content:
@@ -189,10 +199,15 @@ paths:
       responses:
         '200':
           description: Card legality across formats
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CardLegality'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '404':
           description: Card not found
           content:
@@ -227,12 +242,17 @@ paths:
       responses:
         '200':
           description: List of all sets
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Set'
+        '304':
+          $ref: '#/components/responses/NotModified'
 
   /v1/sets/{id}:
     get:
@@ -251,10 +271,15 @@ paths:
       responses:
         '200':
           description: Set details with cards
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SetWithCards'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '404':
           description: Set not found
           content:
@@ -271,12 +296,17 @@ paths:
       responses:
         '200':
           description: List of all keywords
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Keyword'
+        '304':
+          $ref: '#/components/responses/NotModified'
 
   /v1/keywords/{name}:
     get:
@@ -295,10 +325,15 @@ paths:
       responses:
         '200':
           description: Keyword details
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Keyword'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '404':
           description: Keyword not found
           content:
@@ -315,14 +350,35 @@ paths:
       responses:
         '200':
           description: List of all abilities
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Ability'
+        '304':
+          $ref: '#/components/responses/NotModified'
 
 components:
+  headers:
+    ETag:
+      description: |
+        Changes when goagain is released or its card data is updated.
+        Send it back in `If-None-Match` to get a 304 while nothing has changed.
+      schema:
+        type: string
+        example: 'W/"0.13.0-b527f894a8bf"'
+
+  responses:
+    NotModified:
+      description: The response has not changed since the ETag sent in `If-None-Match`
+      headers:
+        ETag:
+          $ref: '#/components/headers/ETag'
+
   schemas:
     ApiInfo:
       type: object
@@ -332,7 +388,14 @@ components:
           example: "Flesh and Blood Cards API"
         version:
           type: string
-          example: "1.0.0"
+          description: goagain release serving the request
+          example: "0.13.0"
+        api_version:
+          type: string
+          description: Major version of the API schema
+          example: "v1"
+        data:
+          $ref: '#/components/schemas/DataVersion'
         endpoints:
           type: object
           additionalProperties:
@@ -348,6 +411,26 @@ components:
           example: "ok"
         stats:
           $ref: '#/components/schemas/Stats'
+        data:
+          $ref: '#/components/schemas/DataVersion'
+
+    DataVersion:
+      type: object
+      description: Version of the content served, independent of the API schema
+      properties:
+        version:
+          type: string
+          description: Content hash of the card data. Compare for equality only; it has no order.
+          example: "b527f894a8bf"
+        updated_at:
+          type: string
+          format: date
+          description: Date the card data last changed
+          example: "2026-12-17"
+        rules_version:
+          type: string
+          description: Version of the Comprehensive Rules document
+          example: "2.15.1"
 
     Stats:
       type: object
