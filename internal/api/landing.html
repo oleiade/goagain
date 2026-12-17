@@ -1148,6 +1148,7 @@
                     "q",
                     "name",
                     "class",
+                    "talent",
                     "type",
                     "set",
                     "pitch",
@@ -1160,7 +1161,7 @@
                         name: "search_cards",
                         title: "Search Flesh and Blood cards",
                         description:
-                            "Search Flesh and Blood cards by free text, name, class, type, set, pitch value, keyword or format legality. Returns matching cards with their stats.",
+                            "Search Flesh and Blood cards by free text, name, class, talent, type, set, pitch value, keyword or format legality. Returns matching cards with their stats.",
                         inputSchema: {
                             type: "object",
                             properties: {
@@ -1173,6 +1174,10 @@
                                 class: {
                                     type: "string",
                                     description: "Hero class, e.g. Guardian, Ninja",
+                                },
+                                talent: {
+                                    type: "string",
+                                    description: "Talent, e.g. Draconic, Ice, Light",
                                 },
                                 type: {
                                     type: "string",

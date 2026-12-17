@@ -1,7 +1,10 @@
 // Package domain contains the core domain types for Flesh and Blood card data.
 package domain
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Card represents a unique Flesh and Blood card.
 type Card struct {
@@ -237,24 +240,46 @@ func (c *Card) HasKeyword(keyword string) bool {
 	return slices.Contains(c.CardKeywords, keyword)
 }
 
-// classNames is the set of card type strings that represent a class.
-// Promoted to package scope to avoid re-allocating the map on every GetClass call
-// (called per-card on load and per-result during class-filtered searches).
-var classNames = map[string]struct{}{
-	"Generic": {}, "Warrior": {}, "Brute": {}, "Guardian": {},
-	"Ninja": {}, "Mechanologist": {}, "Ranger": {}, "Runeblade": {},
-	"Wizard": {}, "Illusionist": {}, "Elemental": {}, "Light": {},
-	"Shadow": {}, "Ice": {}, "Lightning": {}, "Earth": {},
-	"Mystic": {}, "Assassin": {}, "Shapeshifter": {}, "Bard": {},
-	"Adjudicator": {}, "Necromancer": {}, "Draconic": {}, "Royal": {},
+// classes are the class supertypes of Comprehensive Rules 2.11.6a, plus
+// Generic, which the card data uses for cards of no class.
+var classes = map[string]struct{}{
+	"Adjudicator": {}, "Assassin": {}, "Bard": {}, "Brute": {}, "Guardian": {},
+	"Illusionist": {}, "Mechanologist": {}, "Merchant": {}, "Necromancer": {},
+	"Ninja": {}, "Pirate": {}, "Ranger": {}, "Runeblade": {}, "Shapeshifter": {},
+	"Thief": {}, "Warrior": {}, "Wizard": {},
+	"Generic": {},
 }
 
-// GetClass returns the class of the card (first type that is a class).
-func (c *Card) GetClass() string {
-	for _, t := range c.Types {
-		if _, ok := classNames[t]; ok {
-			return t
+// talents are the talent supertypes of Comprehensive Rules 2.11.6b.
+var talents = map[string]struct{}{
+	"Chaos": {}, "Draconic": {}, "Earth": {}, "Elemental": {}, "Ice": {},
+	"Light": {}, "Lightning": {}, "Mystic": {}, "Revered": {}, "Reviled": {},
+	"Royal": {}, "Shadow": {},
+}
+
+// IsClass reports whether a card type is a class.
+func IsClass(typeName string) bool {
+	_, ok := classes[typeName]
+	return ok
+}
+
+// HasClass reports whether the card has the class, ignoring case. A card can
+// have several classes (a hybrid hero's cards) and talents alongside them, so
+// every type is checked, not just the first.
+func (c *Card) HasClass(name string) bool {
+	return hasTypeIn(c.Types, classes, name)
+}
+
+// HasTalent reports whether the card has the talent, ignoring case.
+func (c *Card) HasTalent(name string) bool {
+	return hasTypeIn(c.Types, talents, name)
+}
+
+func hasTypeIn(types []string, set map[string]struct{}, name string) bool {
+	for _, t := range types {
+		if _, ok := set[t]; ok && strings.EqualFold(t, name) {
+			return true
 		}
 	}
-	return ""
+	return false
 }

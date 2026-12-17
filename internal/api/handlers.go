@@ -158,6 +158,7 @@ func (h *Handler) ListCards(w http.ResponseWriter, r *http.Request) {
 		Name:      query.Get("name"),
 		Type:      query.Get("type"),
 		Class:     query.Get("class"),
+		Talent:    query.Get("talent"),
 		SetID:     query.Get("set"),
 		Pitch:     query.Get("pitch"),
 		Keyword:   query.Get("keyword"),

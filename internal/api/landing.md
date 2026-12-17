@@ -16,7 +16,7 @@ Free API for Flesh and Blood TCG card data. No API key required. REST endpoints 
 | GET | `/health` | Health check with stats and data version |
 | GET | `/docs` | Interactive API documentation |
 | GET | `/openapi.yaml` | OpenAPI 3.0 specification |
-| GET | `/v1/cards` | List/search cards (params: name, type, class, set, pitch, keyword, q, legal_in, limit, offset) |
+| GET | `/v1/cards` | List/search cards (params: name, type, class, talent, set, pitch, keyword, q, legal_in, limit, offset) |
 | GET | `/v1/cards/{id}` | Get card by unique_id or name |
 | GET | `/v1/cards/{id}/legality` | Get card legality across all formats |
 | GET | `/v1/sets` | List/search sets (params: name, id, q) |
@@ -31,7 +31,7 @@ To detect new card data, compare `data.version` from `/health`, or send the `ETa
 
 The MCP server exposes the following tools for AI assistants:
 
-- `search_cards` - Search cards by name, type, class, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination
+- `search_cards` - Search cards by name, type, class, talent, set, pitch, cost, power, defense, rarity, keyword, or format legality, with offset pagination
 - `get_card` - Get full card details by unique_id or name
 - `list_sets` - List all card sets
 - `search_sets` - Search sets by name, id, or query
