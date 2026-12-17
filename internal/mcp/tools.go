@@ -357,11 +357,20 @@ func (s *Server) registerSearchSets(mcpServer *server.MCPServer) {
 	s.addReadOnlyTool(mcpServer, tool, handler)
 }
 
+// A card summary is about 200 characters, and the largest sets hold over 400
+// cards, so get_set returns a set's cards a page at a time.
+const (
+	getSetDefaultLimit = 50
+	getSetMaxLimit     = 100
+)
+
 func (s *Server) registerGetSet(mcpServer *server.MCPServer) {
 	tool := mcp.NewTool("get_set",
-		mcp.WithDescription("Get details of a specific set including its cards"),
+		mcp.WithDescription("Get details of a specific set. With include_cards, also lists its cards a page at a time: card_count is the number of cards in the set, and offset pages through them."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The set code (e.g., 'WTR', 'ARC')")),
 		mcp.WithBoolean("include_cards", mcp.Description("Whether to include the list of cards in this set (default false)")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of cards to include (default 50, max 100)")),
+		mcp.WithNumber("offset", mcp.Description("Number of cards to skip, for paging through a set")),
 	)
 
 	handler := func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -381,14 +390,18 @@ func (s *Server) registerGetSet(mcpServer *server.MCPServer) {
 			"printings": set.Printings,
 		}
 
-		if getBoolArg(request.Params.Arguments, "include_cards") {
+		if args := request.Params.Arguments; getBoolArg(args, "include_cards") {
 			cards := s.store.GetCardsInSet(id)
-			var cardSummaries []map[string]any
-			for _, card := range cards {
+			offset := min(max(getIntArg(args, "offset", 0), 0), len(cards))
+			page := cards[offset:min(offset+limitArg(args, getSetDefaultLimit, getSetMaxLimit), len(cards))]
+
+			cardSummaries := make([]map[string]any, 0, len(page))
+			for _, card := range page {
 				cardSummaries = append(cardSummaries, formatCardSummary(card))
 			}
 			result["cards"] = cardSummaries
-			result["card_count"] = len(cardSummaries)
+			result["card_count"] = len(cards)
+			result["offset"] = offset
 			recordResultCount(ctx, len(cardSummaries))
 		}
 

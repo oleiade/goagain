@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -609,5 +610,80 @@ func TestSearchCards_TalentFilterReachesTheStore(t *testing.T) {
 	_, want := s.store.SearchCards(data.CardFilter{Talent: "Draconic"})
 	if want == 0 || payload.Total != want {
 		t.Errorf("search_cards talent=Draconic total = %d, want %d", payload.Total, want)
+	}
+}
+
+type getSetPayload struct {
+	CardCount int `json:"card_count"`
+	Offset    int `json:"offset"`
+	Cards     []struct {
+		UniqueID string `json:"unique_id"`
+	} `json:"cards"`
+}
+
+func decodeGetSet(t *testing.T, s *Server, args map[string]any) (getSetPayload, string) {
+	t.Helper()
+	result := callTool(t, s, "get_set", args)
+	if result.IsError {
+		t.Fatalf("get_set %v returned an error: %v", args, result.Content)
+	}
+	text := result.Content[0].(mcpgo.TextContent).Text
+	var payload getSetPayload
+	if err := json.Unmarshal([]byte(text), &payload); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, text)
+	}
+	return payload, text
+}
+
+func TestGetSet_PagesThroughEveryCardOnce(t *testing.T) {
+	s := newRulesTestServer(t)
+	want := len(s.store.GetCardsInSet("LGS"))
+	if want <= getSetMaxLimit {
+		t.Fatalf("expected LGS to need more than one page, it has %d cards", want)
+	}
+
+	seen := make(map[string]bool)
+	for offset := 0; offset < want; offset += getSetMaxLimit {
+		page, _ := decodeGetSet(t, s, map[string]any{
+			"id": "LGS", "include_cards": true, "limit": float64(getSetMaxLimit), "offset": float64(offset),
+		})
+		if page.CardCount != want || page.Offset != offset {
+			t.Errorf("page at %d: card_count=%d offset=%d, want %d and %d", offset, page.CardCount, page.Offset, want, offset)
+		}
+		for _, c := range page.Cards {
+			if seen[c.UniqueID] {
+				t.Errorf("card %s returned on two pages", c.UniqueID)
+			}
+			seen[c.UniqueID] = true
+		}
+	}
+	if len(seen) != want {
+		t.Errorf("paging returned %d distinct cards, want %d", len(seen), want)
+	}
+}
+
+func TestGetSet_DefaultPageAndPastTheEnd(t *testing.T) {
+	s := newRulesTestServer(t)
+
+	first, _ := decodeGetSet(t, s, map[string]any{"id": "WTR", "include_cards": true})
+	if len(first.Cards) != getSetDefaultLimit || first.Offset != 0 {
+		t.Errorf("default page: got %d cards at offset %d, want %d at 0", len(first.Cards), first.Offset, getSetDefaultLimit)
+	}
+
+	_, text := decodeGetSet(t, s, map[string]any{"id": "WTR", "include_cards": true, "offset": float64(100_000)})
+	if !strings.Contains(text, `"cards": []`) {
+		t.Errorf("an offset past the end should return an empty cards array, got:\n%s", text)
+	}
+}
+
+func TestGetSet_EveryPageFitsTheBudget(t *testing.T) {
+	// The same 25,000 character budget get_rule keeps to.
+	const budget = 25_000
+	s := newRulesTestServer(t)
+	for _, set := range s.store.Sets {
+		_, text := decodeGetSet(t, s, map[string]any{"id": set.ID, "include_cards": true, "limit": float64(getSetMaxLimit)})
+		if len(text) > budget {
+			t.Errorf("get_set %s returned %d characters at the max page size, over %d", set.ID, len(text), budget)
+		}
 	}
 }
