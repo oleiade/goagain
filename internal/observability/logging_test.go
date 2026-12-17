@@ -194,3 +194,28 @@ func TestSanitizeLogField_AlwaysValidUTF8(t *testing.T) {
 		})
 	}
 }
+
+func TestToValidUTF8(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"clean ascii", "/v1/cards", "/v1/cards"},
+		{"clean unicode", "/cards/Ægir/日本", "/cards/Ægir/日本"},
+		{"empty", "", ""},
+		{"invalid bytes", "/a/\xff\xfe", "/a/\uFFFD"},
+		{"all invalid", "\xff\xfe", "\uFFFD"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := toValidUTF8(tt.in)
+			if got != tt.want {
+				t.Errorf("toValidUTF8(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+			if !utf8.ValidString(got) {
+				t.Errorf("result is not valid UTF-8: %q", got)
+			}
+		})
+	}
+}
