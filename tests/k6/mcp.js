@@ -237,6 +237,10 @@ function testToolsList() {
         "get_format_legality",
         "list_keywords",
         "get_keyword",
+        "get_banned_list",
+        "draw_probability",
+        "search_rules",
+        "get_rule",
       ];
 
       for (const expected of expectedTools) {
@@ -245,6 +249,16 @@ function testToolsList() {
             names.includes(expected),
         });
       }
+
+      check(rpc.result.tools, {
+        "every tool is annotated read-only": (tools) =>
+          tools.every(
+            (t) =>
+              t.annotations &&
+              t.annotations.readOnlyHint === true &&
+              t.annotations.destructiveHint === false,
+          ),
+      });
     }
   });
 }
