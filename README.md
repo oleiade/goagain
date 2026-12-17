@@ -138,7 +138,7 @@ The MCP server allows AI assistants to query Flesh and Blood card data. It suppo
 | `list_keywords` | List all game keywords |
 | `get_keyword` | Get keyword description |
 | `search_rules` | Search the official Comprehensive Rules by keyword |
-| `get_rule` | Get a specific rule by number, including its sub-rules |
+| `get_rule` | Get a specific rule by number, including its sub-rules. A rule too long to return whole, like a chapter, returns an outline of its sub-rules |
 
 ### Claude Desktop Integration
 
