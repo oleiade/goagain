@@ -141,7 +141,7 @@ func SetupOTelSDK(ctx context.Context, config OTelConfig) (func(context.Context)
 	otel.SetMeterProvider(meterProvider)
 
 	// Start Go runtime metrics instrumentation (goroutines, memory, GC).
-	if err = runtime.Start(runtime.WithMinimumReadMemStatsInterval(15 * time.Second)); err != nil {
+	if err = runtime.Start(runtime.WithMinimumRefreshInterval(15 * time.Second)); err != nil {
 		handleErr(err)
 		return shutdown, err
 	}
