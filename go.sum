@@ -33,6 +33,8 @@ github.com/mark3labs/mcp-go v1.8.0 h1:spNIiMhLciicbfKHqdcNs0Rl+4vb5UxhUtkdXmXyvC
 github.com/mark3labs/mcp-go v1.8.0/go.mod h1:6L8eBboqlAMnYrvl8rpbUeV2qE/SJh52aVGrXIomVb0=
 github.com/mark3labs/mcp-go v1.9.0 h1:cv8tjxVRmL1o8e6cZ4CO89FjIHllbiWBn89WeVDpAU0=
 github.com/mark3labs/mcp-go v1.9.0/go.mod h1:2HkLy2vQVsvpRyVsDqgBm/I7BxpeuKKhT8iUNRJwtuQ=
+github.com/mark3labs/mcp-go v1.10.0 h1:fVE6a/86THeSoYWnOtKShxnpRRBw2fecHOC30aqEuWc=
+github.com/mark3labs/mcp-go v1.10.0/go.mod h1:2HkLy2vQVsvpRyVsDqgBm/I7BxpeuKKhT8iUNRJwtuQ=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
